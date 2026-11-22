@@ -3,7 +3,6 @@ import Sidebar from './components/Sidebar';
 import SearchModule, { SearchScope } from './components/SearchModule';
 import NotebookList from './components/NotebookList';
 import Header from './components/Header';
-import IconModal from './components/IconModal';
 import { Category, Notebook } from './types';
 import { Language } from './i18n';
 import { parseNetscapeBookmarks } from './utils/bookmarkParser';
@@ -14,7 +13,7 @@ import { BookmarkletModal } from './components/BookmarkletModal';
 import { IncomingBookmarkModal } from './components/IncomingBookmarkModal';
 import { FolderManager } from './components/FolderManager';
 import { LinkOpenMode, WindowSizePreset, CustomWindowDimensions } from './utils/windowOpener';
-import { insertCategoryInHierarchy } from './utils/categoryUtils';
+import { insertCategoryInHierarchy, partitionCategories } from './utils/categoryUtils';
 import { ColorPreset, getColorPresets, saveColorPresets } from './utils/colorPresets';
 import { ImportComparisonModal, ComparisonItem } from './components/ImportComparisonModal';
 
@@ -68,27 +67,12 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
-  // カオルさまご指定: 「★ ストックリスト」固定フォルダーの特定
-  const stockCategory = useMemo(() => {
-    return categories.find(c => c.id === 'stock_root' || c.name.includes('ストックリスト')) || categories[0];
-  }, [categories]);
-
-  // ストックリスト配下のすべてのカテゴリID（自身およびサブカテゴリー群）
-  const stockCategoryIds = useMemo(() => {
-    if (!stockCategory) return new Set<string>();
-    const ids = new Set<string>([stockCategory.id]);
-    let added = true;
-    while (added) {
-      added = false;
-      for (const c of categories) {
-        if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
-          ids.add(c.id);
-          added = true;
-        }
-      }
-    }
-    return ids;
-  }, [categories, stockCategory]);
+  // カオルさまご指定: 「★ ストックリスト」固定フォルダー＆配下ID群の特定（全UI共通ロジックで完全一致）
+  const { stockRoot: partitionedStockRoot, stockCategoryIds } = useMemo(
+    () => partitionCategories(categories),
+    [categories]
+  );
+  const stockCategory = partitionedStockRoot || categories[0];
 
   // ストックリスト配下に属するブックマーク一覧
   const stockNotebooks = useMemo(() => {
@@ -138,7 +122,6 @@ export default function App() {
   const [notification, setNotification] = useState<string | null>(null);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState<boolean>(false);
   const [isBookmarkletModalOpen, setIsBookmarkletModalOpen] = useState<boolean>(false);
-  const [isIconModalOpen, setIsIconModalOpen] = useState<boolean>(false);
 
   // インポート比較モーダル用ステート (Prompt Mixer風 比較・重複防止)
   const [comparisonImportData, setComparisonImportData] = useState<{
@@ -265,7 +248,7 @@ export default function App() {
     let themeColorHex = '#0a0d12'; // default black
     if (theme === 'dark') themeColorHex = '#090f19';
     else if (theme === 'red') themeColorHex = '#090203';
-    else if (theme === 'paper') themeColorHex = '#ece8e1';
+    else if (theme === 'paper') themeColorHex = '#ebe4d8';
     else if (theme === 'pink') themeColorHex = '#141013';
     else if (theme === 'light') themeColorHex = '#e2e8f0';
 
@@ -356,12 +339,14 @@ export default function App() {
           // エラーが発生した場合はそのまま rawUrl を使用
         }
 
-        // 保存先カテゴリーの初期値決定（指定があれば優先、無ければアクティブカテゴリ、無ければ未割り当て）
+        // 保存先カテゴリーの初期値決定（URL指定があれば優先、無ければストックリスト優先）
         let defaultCategoryId = '';
         if (paramCatId) {
           defaultCategoryId = paramCatId === '__UNASSIGNED__' ? '' : paramCatId;
-        } else if (activeCategoryId && activeCategoryId !== '__UNASSIGNED__') {
+        } else if (activeCategoryId && stockCategoryIds.has(activeCategoryId)) {
           defaultCategoryId = activeCategoryId;
+        } else if (stockCategory?.id) {
+          defaultCategoryId = stockCategory.id;
         }
 
         // 受取モーダルを起動してユーザーに保存先フォルダをプルダウン選択させる
@@ -417,16 +402,18 @@ export default function App() {
     }
   }, [notification]);
 
-  const addCategory = (name: string, parentId?: string | null) => {
+  const addCategory = (name: string, parentId?: string | null): string => {
     const parent = parentId ? categories.find(c => c.id === parentId) : null;
     const path = parent ? `${parent.path || parent.name} / ${name}` : name;
+    const newId = 'cat_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
     const newCategory: Category = {
-      id: 'cat_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
+      id: newId,
       name,
       parentId: parentId || null,
       path
     };
     setCategories(prev => insertCategoryInHierarchy(prev, newCategory));
+    return newId;
   };
 
   const updateCategory = (id: string, name: string) => {
@@ -635,8 +622,8 @@ export default function App() {
     const catName = targetCatObj ? (targetCatObj.path || targetCatObj.name) : (language === 'JP' ? '未割り当て' : 'Unassigned');
     setNotification(
       language === 'JP'
-        ? `「${targetNotebook.title}」のショートカットを「${catName}」フォルダに作成しました`
-        : `Created shortcut for "${targetNotebook.title}" in "${catName}"`
+        ? `「${realTarget.title}」のショートカットを『${catName}』フォルダに作成しました`
+        : `Created shortcut for "${realTarget.title}" in "${catName}"`
     );
   };
 
@@ -672,7 +659,7 @@ export default function App() {
       setNotebooks(prev => [...newShortcuts, ...prev]);
       setNotification(
         language === 'JP'
-          ? `${newShortcuts.length} 件のショートカットを「${destName}」フォルダに作成しました`
+          ? `${newShortcuts.length} 件のショートカットを『${destName}』フォルダに作成しました`
           : `Created ${newShortcuts.length} shortcut(s) in "${destName}"`
       );
     }
@@ -1267,7 +1254,6 @@ export default function App() {
           onOpenBookmarklet={() => setIsBookmarkletModalOpen(true)}
           sidebarPosition={sidebarPosition}
           onToggleSidebarPosition={toggleSidebarPosition}
-          onOpenIconModal={() => setIsIconModalOpen(true)}
         />
 
         {/* メイン画面 ビュー切り替えタブ（03 ブックマーク一覧 / 04 フォルダー管理） */}
@@ -1419,13 +1405,6 @@ export default function App() {
         className="hidden" 
         ref={stockFileInputRef} 
         onChange={handleStockFileSelected} 
-      />
-
-      {/* アイコン変更 / 専用アイコン保管庫 モーダル */}
-      <IconModal 
-        isOpen={isIconModalOpen} 
-        onClose={() => setIsIconModalOpen(false)} 
-        language={language} 
       />
     </div>
   );

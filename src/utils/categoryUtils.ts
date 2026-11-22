@@ -103,3 +103,129 @@ export function getCategoryIndentedLabel(cat: Category, allCategories: Category[
   return `${indent}└ ${cat.name}`;
 }
 
+/**
+ * Identifies the root Stock List category node.
+ */
+export function isStockRootCategory(cat: { id: string; name: string }): boolean {
+  return (
+    cat.id === 'stock_root' ||
+    cat.name.includes('ストックリスト') ||
+    cat.name.toLowerCase().includes('stock list')
+  );
+}
+
+/**
+ * Partitions categories into Stock List (root + descendants) and general Bookmarks hierarchy.
+ * When multiple Stock List root nodes exist (e.g., default empty stock_root + imported/populated ストックリスト),
+ * selects the populated one as stockRoot and collects descendants from all stock root nodes so none leak into Bookmarks.
+ */
+export function partitionCategories(categories: Category[]): {
+  stockRoot: Category | null;
+  stockCategories: Category[];
+  stockSubCategories: Category[];
+  stockCategoryIds: Set<string>;
+  bookmarkCategories: Category[];
+} {
+  const hierarchical = getHierarchicalCategories(categories);
+  const stockRootCandidates = hierarchical.filter(c => !c.parentId && isStockRootCategory(c));
+  const fallbackCandidates = stockRootCandidates.length > 0
+    ? stockRootCandidates
+    : hierarchical.filter(c => isStockRootCategory(c));
+
+  // 各候補が子カテゴリーを持っているか確認し、子カテゴリーがある実体ノード（最後に出現したもの含む）を優先
+  const hasChildren = (id: string) => categories.some(c => c.parentId === id);
+  let stockRoot: Category | null = null;
+  for (const candidate of fallbackCandidates) {
+    if (!stockRoot) {
+      stockRoot = candidate;
+    } else if (hasChildren(candidate.id) || !hasChildren(stockRoot.id)) {
+      // 子カテゴリーを持つ実体、または双方子なしなら後発ノードを優先（Sidebarの表示と完全一致）
+      stockRoot = candidate;
+    }
+  }
+
+  const stockCategoryIds = new Set<string>();
+  for (const rootCandidate of fallbackCandidates) {
+    stockCategoryIds.add(rootCandidate.id);
+  }
+  if (stockCategoryIds.size > 0) {
+    // すべてのストックリスト候補の子孫を再帰的に収集
+    let added = true;
+    while (added) {
+      added = false;
+      for (const c of categories) {
+        if (c.parentId && stockCategoryIds.has(c.parentId) && !stockCategoryIds.has(c.id)) {
+          stockCategoryIds.add(c.id);
+          added = true;
+        }
+      }
+    }
+  }
+
+  // 空の重複ダミー候補（stockRoot以外の別stock rootで子要素を持たないもの）はプルダウン重複を防ぐため除外
+  const redundantEmptyRootIds = new Set<string>();
+  for (const candidate of fallbackCandidates) {
+    if (stockRoot && candidate.id !== stockRoot.id && !hasChildren(candidate.id)) {
+      redundantEmptyRootIds.add(candidate.id);
+    }
+  }
+
+  const stockCategories: Category[] = [];
+  const stockSubCategories: Category[] = [];
+  const bookmarkCategories: Category[] = [];
+
+  for (const cat of hierarchical) {
+    if (stockCategoryIds.has(cat.id)) {
+      if (redundantEmptyRootIds.has(cat.id)) {
+        continue;
+      }
+      stockCategories.push(cat);
+      if (!stockRoot || cat.id !== stockRoot.id) {
+        stockSubCategories.push(cat);
+      }
+    } else {
+      bookmarkCategories.push(cat);
+    }
+  }
+
+  return {
+    stockRoot,
+    stockCategories,
+    stockSubCategories,
+    stockCategoryIds,
+    bookmarkCategories,
+  };
+}
+
+/**
+ * Formats a Stock List category label cleanly for dropdowns (strips redundant root level indent).
+ */
+export function getStockCategoryOptionLabel(
+  cat: Category,
+  stockRoot: Category | null,
+  allCategories: Category[],
+  language: 'JP' | 'EN' = 'JP'
+): string {
+  if ((stockRoot && cat.id === stockRoot.id) || (!cat.parentId && isStockRootCategory(cat))) {
+    return language === 'JP' ? '★ ストックリスト（直下）' : '★ STOCK LIST (Root)';
+  }
+  const catMap = new Map(allCategories.map(c => [c.id, c]));
+  let depthFromStockRoot = 0;
+  let curr = cat;
+  while (curr.parentId && catMap.has(curr.parentId)) {
+    const parent = catMap.get(curr.parentId)!;
+    if ((stockRoot && parent.id === stockRoot.id) || (!parent.parentId && isStockRootCategory(parent))) {
+      depthFromStockRoot++;
+      break;
+    }
+    depthFromStockRoot++;
+    curr = parent;
+  }
+  if (depthFromStockRoot <= 1) {
+    return cat.name;
+  }
+  const indent = '  '.repeat(depthFromStockRoot - 2);
+  return `${indent}└ ${cat.name}`;
+}
+
+

@@ -1,11 +1,11 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Database, FileText, Trash2, CheckSquare, Square, Pencil, FolderOpen, Folder, ChevronRight, CornerDownRight, Layers, Plus, BookmarkPlus, GripVertical, AppWindow, ExternalLink, ChevronDown, ChevronUp, SlidersHorizontal, Maximize2, Save, Check, LayoutGrid, List, Copy, Globe, RotateCcw, ArrowUpToLine, ArrowDownToLine, ArrowUp, ArrowDown, X, Palette, Sliders, Link2 } from 'lucide-react';
+import { Database, FileText, Trash2, CheckSquare, Square, Pencil, FolderOpen, Folder, ChevronRight, CornerDownRight, Layers, Plus, BookmarkPlus, GripVertical, AppWindow, ExternalLink, ChevronDown, ChevronUp, SlidersHorizontal, Maximize2, Save, Check, LayoutGrid, List, Copy, Globe, RotateCcw, ArrowUpToLine, ArrowDownToLine, ArrowUp, ArrowDown, X, Palette, Sliders, Link2, Star, Bookmark } from 'lucide-react';
 import { Notebook, Category } from '../types';
 import { Language, i18n } from '../i18n';
 import AddNotebookForm from './AddNotebookForm';
 import { openLink, LinkOpenMode, WindowSizePreset, CustomWindowDimensions } from '../utils/windowOpener';
 import { ColorPreset, getColorPresetById } from '../utils/colorPresets';
-import { getHierarchicalCategories, getCategoryIndentedLabel } from '../utils/categoryUtils';
+import { getCategoryIndentedLabel, partitionCategories, getStockCategoryOptionLabel } from '../utils/categoryUtils';
 import { CreateShortcutModal } from './CreateShortcutModal';
 
 export type ViewMode = 'list' | 'grid';
@@ -43,7 +43,7 @@ interface Props {
   onReorder?: (sourceId: string, targetId: string) => void;
   onMoveOrder?: (selectedIds: string[], direction: 'top' | 'up' | 'down' | 'bottom', contextIds: string[]) => void;
   onAdd: (items: {title: string, url: string, categoryId: string, color?: string}[]) => void;
-  onAddCategory?: (name: string, parentId?: string | null) => void;
+  onAddCategory?: (name: string, parentId?: string | null) => string | void;
   searchQuery: string;
   language: Language;
   listFontSize?: number;
@@ -104,9 +104,19 @@ export default function NotebookList({
   const [editTitle, setEditTitle] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [editCategoryId, setEditCategoryId] = useState('');
+  const [editTargetSection, setEditTargetSection] = useState<'stock' | 'bookmarks'>('stock');
   const [isAddFormOpen, setIsAddFormOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [bulkTargetSection, setBulkTargetSection] = useState<'stock' | 'bookmarks'>('stock');
   const [bulkMoveTargetCategory, setBulkMoveTargetCategory] = useState<string>('');
+
+  // ストックリストとブックマーク階層を明確に分離
+  const {
+    stockRoot,
+    stockCategories,
+    stockCategoryIds,
+    bookmarkCategories,
+  } = useMemo(() => partitionCategories(categories), [categories]);
 
   // サブフォルダセクションの折りたたみ状態（デフォルトは折りたたんでブックマーク領域を広く確保）
   const [isSubfoldersOpen, setIsSubfoldersOpen] = useState<boolean>(() => {
@@ -567,7 +577,33 @@ export default function NotebookList({
     setEditingId(nb.id);
     setEditTitle(nb.title);
     setEditUrl(nb.url);
-    setEditCategoryId(nb.categoryId || '');
+    const catId = nb.categoryId || '';
+    setEditCategoryId(catId);
+    if (catId && stockCategoryIds.has(catId)) {
+      setEditTargetSection('stock');
+    } else if (!catId && stockRoot && activeCategoryId && stockCategoryIds.has(activeCategoryId)) {
+      setEditTargetSection('stock');
+    } else {
+      setEditTargetSection('bookmarks');
+    }
+  };
+
+  const handleSwitchBulkTargetSection = (section: 'stock' | 'bookmarks') => {
+    setBulkTargetSection(section);
+    setBulkMoveTargetCategory('');
+  };
+
+  const handleSwitchEditTargetSection = (section: 'stock' | 'bookmarks') => {
+    setEditTargetSection(section);
+    if (section === 'stock') {
+      if (!stockCategoryIds.has(editCategoryId)) {
+        setEditCategoryId(stockRoot?.id || '');
+      }
+    } else {
+      if (stockCategoryIds.has(editCategoryId)) {
+        setEditCategoryId('');
+      }
+    }
   };
 
   const saveEdit = (id: string) => {
@@ -1026,21 +1062,64 @@ export default function NotebookList({
               {/* 仕切り線 */}
               <div className="h-4 w-px bg-border-main shrink-0" />
 
-              {/* 3. 一括フォルダ移動 ＆ ショートカット作成（最初からグレーアウトせず常時ハッキリ表示） */}
+              {/* 3. 一括フォルダ移動 ＆ ショートカット作成（ストックリスト / ブックマーク 明確分離） */}
               {onMoveNotebooks && (
-                <div className="flex items-center gap-1.5 h-6 bg-base-bg border border-border-main px-2 rounded-xs shrink-0">
-                  <Folder size={11} className="text-text-dim shrink-0" />
-                  <select
-                    value={bulkMoveTargetCategory}
-                    onChange={(e) => setBulkMoveTargetCategory(e.target.value)}
-                    className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[130px] sm:max-w-[180px] truncate"
-                  >
-                    <option value="" disabled>{language === 'JP' ? '対象フォルダを選択...' : 'SELECT FOLDER...'}</option>
-                    <option value="__UNASSIGNED__">{t.unassigned}</option>
-                    {getHierarchicalCategories(categories).map(c => (
-                      <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
-                    ))}
-                  </select>
+                <div className="flex items-center gap-1.5 h-6 bg-base-bg border border-border-main px-1.5 rounded-xs shrink-0">
+                  {/* コンパクトな2択区分トグル */}
+                  <div className="inline-flex bg-panel-bg border border-border-main rounded-2xs text-[8.5px] font-mono overflow-hidden shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchBulkTargetSection('stock')}
+                      disabled={!stockRoot}
+                      className={`px-1.5 py-0.5 flex items-center gap-0.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                        bulkTargetSection === 'stock'
+                          ? 'bg-accent-bg text-white font-bold'
+                          : 'text-text-dim hover:text-text-bright'
+                      }`}
+                      title={language === 'JP' ? 'ストックリストのカテゴリーから選択' : 'Select from Stock List'}
+                    >
+                      <Star size={8.5} className={bulkTargetSection === 'stock' ? 'fill-current text-white' : 'text-amber-500'} />
+                      <span>{language === 'JP' ? 'ストック' : 'STOCK'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchBulkTargetSection('bookmarks')}
+                      className={`px-1.5 py-0.5 flex items-center gap-0.5 transition-colors cursor-pointer ${
+                        bulkTargetSection === 'bookmarks'
+                          ? 'bg-accent-bg text-white font-bold'
+                          : 'text-text-dim hover:text-text-bright'
+                      }`}
+                      title={language === 'JP' ? 'ブックマークのフォルダから選択' : 'Select from Bookmarks'}
+                    >
+                      <Bookmark size={8.5} className={bulkTargetSection === 'bookmarks' ? 'text-white' : 'text-text-dim'} />
+                      <span>{language === 'JP' ? 'BM' : 'BM'}</span>
+                    </button>
+                  </div>
+
+                  {bulkTargetSection === 'stock' ? (
+                    <select
+                      value={bulkMoveTargetCategory}
+                      onChange={(e) => setBulkMoveTargetCategory(e.target.value)}
+                      className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[135px] sm:max-w-[180px] truncate"
+                    >
+                      <option value="" disabled>{language === 'JP' ? 'ストック先を選択...' : 'STOCK CATEGORY...'}</option>
+                      {stockCategories.map(c => (
+                        <option key={c.id} value={c.id}>{getStockCategoryOptionLabel(c, stockRoot, categories, language)}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select
+                      value={bulkMoveTargetCategory}
+                      onChange={(e) => setBulkMoveTargetCategory(e.target.value)}
+                      className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[135px] sm:max-w-[180px] truncate"
+                    >
+                      <option value="" disabled>{language === 'JP' ? 'BMフォルダを選択...' : 'BOOKMARK FOLDER...'}</option>
+                      <option value="__UNASSIGNED__">{t.unassigned}</option>
+                      {bookmarkCategories.map(c => (
+                        <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
                     onClick={handleBulkMove}
@@ -1300,18 +1379,57 @@ export default function NotebookList({
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border-main/40">
-                          <div className="flex items-center gap-1.5 min-w-[200px] max-w-[360px]">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-[240px] max-w-[460px]">
                             <label className="text-[9px] font-mono text-text-dim font-bold shrink-0">{t.editFolderLabel}:</label>
-                            <select
-                              value={editCategoryId}
-                              onChange={(e) => setEditCategoryId(e.target.value)}
-                              className="w-full bg-input-bg border border-border-main text-text-bright text-[11px] px-2 py-0.5 outline-none font-mono truncate"
-                            >
-                              <option value="">{t.unassigned}</option>
-                              {getHierarchicalCategories(categories).map(c => (
-                                <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
-                              ))}
-                            </select>
+                            <div className="inline-flex bg-panel-bg border border-border-main rounded-2xs text-[8.5px] font-mono overflow-hidden shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSwitchEditTargetSection('stock')}
+                                disabled={!stockRoot}
+                                className={`px-1.5 py-0.5 flex items-center gap-0.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                                  editTargetSection === 'stock'
+                                    ? 'bg-accent-bg text-white font-bold'
+                                    : 'text-text-dim hover:text-text-bright'
+                                }`}
+                              >
+                                <Star size={8.5} className={editTargetSection === 'stock' ? 'fill-current text-white' : 'text-amber-500'} />
+                                <span>{language === 'JP' ? 'ストック' : 'STOCK'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSwitchEditTargetSection('bookmarks')}
+                                className={`px-1.5 py-0.5 flex items-center gap-0.5 transition-colors cursor-pointer ${
+                                  editTargetSection === 'bookmarks'
+                                    ? 'bg-accent-bg text-white font-bold'
+                                    : 'text-text-dim hover:text-text-bright'
+                                }`}
+                              >
+                                <Bookmark size={8.5} className={editTargetSection === 'bookmarks' ? 'text-white' : 'text-text-dim'} />
+                                <span>{language === 'JP' ? 'ブックマーク' : 'BM'}</span>
+                              </button>
+                            </div>
+                            {editTargetSection === 'stock' ? (
+                              <select
+                                value={editCategoryId}
+                                onChange={(e) => setEditCategoryId(e.target.value)}
+                                className="flex-1 min-w-[140px] bg-input-bg border border-border-main text-text-bright text-[11px] px-2 py-0.5 outline-none font-mono truncate cursor-pointer"
+                              >
+                                {stockCategories.map(c => (
+                                  <option key={c.id} value={c.id}>{getStockCategoryOptionLabel(c, stockRoot, categories, language)}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <select
+                                value={editCategoryId}
+                                onChange={(e) => setEditCategoryId(e.target.value)}
+                                className="flex-1 min-w-[140px] bg-input-bg border border-border-main text-text-bright text-[11px] px-2 py-0.5 outline-none font-mono truncate cursor-pointer"
+                              >
+                                <option value="">{t.unassigned}</option>
+                                {bookmarkCategories.map(c => (
+                                  <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
+                                ))}
+                              </select>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
@@ -1761,18 +1879,59 @@ export default function NotebookList({
                               />
                             </div>
 
-                            <div className="flex flex-col gap-0.5">
-                              <label className="text-[9px] font-mono text-text-dim font-bold">{t.editFolderLabel}</label>
-                              <select
-                                value={editCategoryId}
-                                onChange={(e) => setEditCategoryId(e.target.value)}
-                                className="w-full bg-base-bg border border-border-main text-text-bright text-[10px] px-1.5 py-1 outline-none font-mono truncate font-bold"
-                              >
-                                <option value="">{t.unassigned}</option>
-                                {getHierarchicalCategories(categories).map(c => (
-                                  <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
-                                ))}
-                              </select>
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <label className="text-[9px] font-mono text-text-dim font-bold">{t.editFolderLabel}</label>
+                                <div className="inline-flex bg-panel-bg border border-border-main rounded-2xs text-[8px] font-mono overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSwitchEditTargetSection('stock')}
+                                    disabled={!stockRoot}
+                                    className={`px-1.5 py-0.5 flex items-center gap-0.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                                      editTargetSection === 'stock'
+                                        ? 'bg-accent-bg text-white font-bold'
+                                        : 'text-text-dim hover:text-text-bright'
+                                    }`}
+                                  >
+                                    <Star size={8} className={editTargetSection === 'stock' ? 'fill-current text-white' : 'text-amber-500'} />
+                                    <span>{language === 'JP' ? 'ストック' : 'STOCK'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSwitchEditTargetSection('bookmarks')}
+                                    className={`px-1.5 py-0.5 flex items-center gap-0.5 transition-colors cursor-pointer ${
+                                      editTargetSection === 'bookmarks'
+                                        ? 'bg-accent-bg text-white font-bold'
+                                        : 'text-text-dim hover:text-text-bright'
+                                    }`}
+                                  >
+                                    <Bookmark size={8} className={editTargetSection === 'bookmarks' ? 'text-white' : 'text-text-dim'} />
+                                    <span>{language === 'JP' ? 'BM' : 'BM'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                              {editTargetSection === 'stock' ? (
+                                <select
+                                  value={editCategoryId}
+                                  onChange={(e) => setEditCategoryId(e.target.value)}
+                                  className="w-full bg-base-bg border border-border-main text-text-bright text-[10px] px-1.5 py-1 outline-none font-mono truncate font-bold cursor-pointer"
+                                >
+                                  {stockCategories.map(c => (
+                                    <option key={c.id} value={c.id}>{getStockCategoryOptionLabel(c, stockRoot, categories, language)}</option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <select
+                                  value={editCategoryId}
+                                  onChange={(e) => setEditCategoryId(e.target.value)}
+                                  className="w-full bg-base-bg border border-border-main text-text-bright text-[10px] px-1.5 py-1 outline-none font-mono truncate font-bold cursor-pointer"
+                                >
+                                  <option value="">{t.unassigned}</option>
+                                  {bookmarkCategories.map(c => (
+                                    <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
+                                  ))}
+                                </select>
+                              )}
                             </div>
 
                             <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-border-main/50">

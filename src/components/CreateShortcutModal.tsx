@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Link2, Folder, X, Check, Globe } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Link2, Folder, X, Check, Globe, Star, Bookmark } from 'lucide-react';
 import { Category, Notebook } from '../types';
 import { Language, i18n } from '../i18n';
-import { getHierarchicalCategories, getCategoryIndentedLabel } from '../utils/categoryUtils';
+import {
+  getCategoryIndentedLabel,
+  partitionCategories,
+  getStockCategoryOptionLabel,
+} from '../utils/categoryUtils';
 
 interface Props {
   isOpen: boolean;
@@ -21,16 +25,46 @@ export function CreateShortcutModal({
   onCreateShortcut,
   onClose
 }: Props) {
+  const {
+    stockRoot,
+    stockCategories,
+    stockCategoryIds,
+    bookmarkCategories,
+  } = useMemo(() => partitionCategories(categories), [categories]);
+
+  const [targetSection, setTargetSection] = useState<'stock' | 'bookmarks'>('stock');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
 
   useEffect(() => {
-    if (targetNotebook) {
-      // 初期値は本体のカテゴリ、無ければ未割り当て
+    if (!isOpen || !targetNotebook) return;
+    // 通常はストックリストへのショートカット配置をデフォルトに
+    if (stockRoot) {
+      setTargetSection('stock');
+      if (targetNotebook.categoryId && stockCategoryIds.has(targetNotebook.categoryId)) {
+        setSelectedCategoryId(targetNotebook.categoryId);
+      } else {
+        setSelectedCategoryId(stockRoot.id);
+      }
+    } else {
+      setTargetSection('bookmarks');
       setSelectedCategoryId(targetNotebook.categoryId || '');
     }
-  }, [targetNotebook]);
+  }, [isOpen, targetNotebook, stockRoot, stockCategoryIds]);
 
   if (!isOpen || !targetNotebook) return null;
+
+  const handleSwitchSection = (section: 'stock' | 'bookmarks') => {
+    setTargetSection(section);
+    if (section === 'stock') {
+      if (!stockCategoryIds.has(selectedCategoryId)) {
+        setSelectedCategoryId(stockRoot?.id || '');
+      }
+    } else {
+      if (stockCategoryIds.has(selectedCategoryId)) {
+        setSelectedCategoryId('');
+      }
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,8 +97,8 @@ export function CreateShortcutModal({
 
         <p className="text-[10.5px] text-text-normal leading-relaxed">
           {language === 'JP' 
-            ? '本体のブックマークを参照するショートカットを作成します。本体のタイトルやURLが編集された場合、ショートカット側にも自動的に最新情報が反映されます。'
-            : 'Create a shortcut pointing to the target bookmark. Any updates to the target title or URL will automatically reflect in shortcuts.'}
+            ? '本体のブックマークを参照するショートカットを作成します。本体のタイトルやURL・カラーが編集された場合、ショートカット側にも自動的に連動します。'
+            : 'Create a shortcut pointing to the target bookmark. Updates to title, URL, or color sync automatically.'}
         </p>
 
         {/* 参照元ブックマーク概要ボックス */}
@@ -81,36 +115,84 @@ export function CreateShortcutModal({
           </div>
         </div>
 
-        {/* 配置先フォルダ選択フォーム */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 pt-1">
-          <div className="flex flex-col gap-1.5">
+        {/* 配置先フォルダ選択フォーム（ストックリスト / ブックマーク 分離） */}
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
+          <div className="flex flex-col gap-2 bg-base-bg border border-border-main p-3 rounded-xs">
+            <div className="grid grid-cols-2 gap-1 p-0.5 bg-panel-bg border border-border-main rounded-xs text-[10px] font-mono">
+              <button
+                type="button"
+                onClick={() => handleSwitchSection('stock')}
+                disabled={!stockRoot}
+                className={`h-7 px-2 flex items-center justify-center gap-1.5 border transition-all cursor-pointer rounded-2xs disabled:opacity-40 ${
+                  targetSection === 'stock'
+                    ? 'bg-accent-bg border-accent-bg text-white font-bold shadow-xs'
+                    : 'bg-transparent border-transparent text-text-dim hover:text-text-bright hover:bg-base-bg'
+                }`}
+              >
+                <Star size={11} className={targetSection === 'stock' ? 'fill-current text-white' : 'text-amber-500'} />
+                <span>{language === 'JP' ? 'ストックリスト' : 'STOCK LIST'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchSection('bookmarks')}
+                className={`h-7 px-2 flex items-center justify-center gap-1.5 border transition-all cursor-pointer rounded-2xs ${
+                  targetSection === 'bookmarks'
+                    ? 'bg-accent-bg border-accent-bg text-white font-bold shadow-xs'
+                    : 'bg-transparent border-transparent text-text-dim hover:text-text-bright hover:bg-base-bg'
+                }`}
+              >
+                <Bookmark size={11} className={targetSection === 'bookmarks' ? 'text-white' : 'text-text-dim'} />
+                <span>{language === 'JP' ? 'ブックマーク' : 'BOOKMARKS'}</span>
+              </button>
+            </div>
+
             <label className="text-[10px] font-bold text-text-bright flex items-center gap-1.5">
               <Folder size={12} className="text-text-dim" />
-              <span>{language === 'JP' ? 'ショートカットの配置先フォルダ:' : 'Destination Folder:'}</span>
+              <span>
+                {targetSection === 'stock'
+                  ? (language === 'JP' ? 'ストックリストの配置先カテゴリー:' : 'Stock List Destination:')
+                  : (language === 'JP' ? 'ブックマークの配置先フォルダ:' : 'Bookmark Destination:')}
+              </span>
             </label>
-            <select
-              value={selectedCategoryId}
-              onChange={(e) => setSelectedCategoryId(e.target.value)}
-              className="w-full bg-base-bg border border-border-main focus:border-border-light text-text-bright text-[11px] px-2.5 py-1.5 outline-none font-mono cursor-pointer"
-            >
-              <option value="">{t.unassigned}</option>
-              {getHierarchicalCategories(categories).map(c => (
-                <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
-              ))}
-            </select>
+
+            {targetSection === 'stock' ? (
+              <select
+                value={selectedCategoryId}
+                onChange={(e) => setSelectedCategoryId(e.target.value)}
+                className="w-full bg-input-bg border border-border-main focus:border-border-light text-text-bright text-[11px] px-2.5 py-1.5 outline-none font-sans cursor-pointer rounded-xs"
+              >
+                {stockCategories.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {getStockCategoryOptionLabel(c, stockRoot, categories, language)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={selectedCategoryId}
+                onChange={(e) => setSelectedCategoryId(e.target.value)}
+                className="w-full bg-input-bg border border-border-main focus:border-border-light text-text-bright text-[11px] px-2.5 py-1.5 outline-none font-sans cursor-pointer rounded-xs"
+              >
+                <option value="">{t.unassigned}</option>
+                {bookmarkCategories.map(c => (
+                  <option key={c.id} value={c.id}>{getCategoryIndentedLabel(c, categories)}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-border-main">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 border border-border-main text-text-dim hover:text-text-bright hover:border-border-light transition-colors text-[10px] font-mono cursor-pointer"
+              className="px-3.5 py-1.5 border border-border-main text-text-dim hover:text-text-bright hover:border-border-light transition-colors text-[10px] font-mono cursor-pointer rounded-xs"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 bg-accent-bg border border-accent-text text-accent-text font-bold hover:bg-accent-text hover:text-base-bg transition-colors text-[10px] font-mono flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-4 py-1.5 bg-accent-bg border border-accent-bg text-white font-bold hover:brightness-110 transition-all text-[10px] font-mono flex items-center gap-1.5 cursor-pointer shadow-sm rounded-xs"
             >
               <Check size={12} />
               <span>{language === 'JP' ? 'ショートカットを作成' : 'Create Shortcut'}</span>

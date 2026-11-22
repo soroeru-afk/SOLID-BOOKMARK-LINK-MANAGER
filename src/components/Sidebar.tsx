@@ -395,7 +395,9 @@ export default function Sidebar({
 
     for (const r of categoryTree) {
       if (isStockListNode(r)) {
-        stockNode = r;
+        if (!stockNode || r.children.length > 0 || (stockNode.children.length === 0 && r.totalCount >= stockNode.totalCount)) {
+          stockNode = r;
+        }
       } else if (r.name.toLowerCase() === 'general' && r.totalCount === 0 && r.children.length === 0) {
         // 未使用の初期Generalフォルダーは除外
       } else {

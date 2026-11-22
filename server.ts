@@ -1,4 +1,5 @@
 import express from "express";
+import path from "path";
 import { createServer as createViteServer } from "vite";
 
 async function startServer() {
@@ -7,7 +8,7 @@ async function startServer() {
 
   app.use(express.json());
 
-  // CORS対応（PWAや他オリジンからのAPI呼び出し対応）
+  // CORS対応（PWAや他オリジンからのAPI呼び出しを許可）
   app.use((req, res, next) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -78,7 +79,7 @@ async function startServer() {
         html = new TextDecoder('utf-8').decode(buffer);
       }
 
-      // HTMLの meta charset フォールバック確認
+      // HTML内のmeta charsetをフォールバック確認
       if (encoding === 'utf-8') {
         const metaCharsetMatch = html.match(/<meta[^>]+charset=["']?([^"'>\s/]+)/i);
         if (metaCharsetMatch && metaCharsetMatch[1] && !metaCharsetMatch[1].toLowerCase().includes('utf')) {
@@ -91,7 +92,7 @@ async function startServer() {
         }
       }
 
-      // 1. <title>タグ（改行・空白に対応）
+      // 1. <title>タグ（複数行・属性ありに対応）
       let title = '';
       const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       if (match && match[1]) {
@@ -110,7 +111,7 @@ async function startServer() {
 
       res.json({ title });
     } catch (error) {
-      console.error("Error fetching title:", error);
+      console.error('Error fetching title:', error);
       res.status(500).json({ error: "Failed to fetch title" });
     }
   });
@@ -121,10 +122,16 @@ async function startServer() {
       appType: "spa",
     });
     app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server is running on http://localhost:${PORT}`);
+    console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 
