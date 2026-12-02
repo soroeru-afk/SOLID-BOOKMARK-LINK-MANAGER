@@ -20,7 +20,7 @@ interface Props {
   onToggleSidebarPosition?: () => void;
 }
 
-const THEMES: Theme[] = ['dark', 'black', 'paper', 'pink', 'light', 'red'];
+const THEMES: Theme[] = ['dark', 'black', 'paper', 'pink', 'light', 'gray', 'red'];
 
 export default function Header({ 
   theme, 
@@ -81,6 +81,7 @@ export default function Header({
       case 'paper': return 'PAPER';
       case 'pink': return 'PINK';
       case 'light': return 'LIGHT';
+      case 'gray': return 'GRAY';
       case 'red': return 'RED';
       default: return String(th).toUpperCase();
     }
@@ -92,7 +93,8 @@ export default function Header({
       case 'black': return '#334155';
       case 'paper': return '#d9532f';
       case 'pink': return '#d0587e';
-      case 'light': return '#475569';
+      case 'light': return '#d4d4d4';
+      case 'gray': return '#6b6b6b';
       case 'red': return '#ef4444';
       default: return '#94a3b8';
     }

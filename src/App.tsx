@@ -17,13 +17,13 @@ import { insertCategoryInHierarchy, partitionCategories } from './utils/category
 import { ColorPreset, getColorPresets, saveColorPresets } from './utils/colorPresets';
 import { ImportComparisonModal, ComparisonItem } from './components/ImportComparisonModal';
 
-export type Theme = 'black' | 'red' | 'dark' | 'light' | 'paper' | 'pink';
+export type Theme = 'black' | 'red' | 'dark' | 'light' | 'gray' | 'paper' | 'pink';
 export type FontFamily = 'meiryo' | 'noto' | 'mono' | 'yugothic' | 'biz';
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('theme');
-    const validThemes: Theme[] = ['black', 'red', 'dark', 'light', 'paper', 'pink'];
+    const validThemes: Theme[] = ['black', 'red', 'dark', 'light', 'gray', 'paper', 'pink'];
     if (saved && validThemes.includes(saved as Theme)) {
       return saved as Theme;
     }
@@ -250,7 +250,8 @@ export default function App() {
     else if (theme === 'red') themeColorHex = '#090203';
     else if (theme === 'paper') themeColorHex = '#ebe4d8';
     else if (theme === 'pink') themeColorHex = '#141013';
-    else if (theme === 'light') themeColorHex = '#e2e8f0';
+    else if (theme === 'light') themeColorHex = '#efefef';
+    else if (theme === 'gray') themeColorHex = '#dcdcdc';
 
     let metaTheme = document.querySelector('meta[name="theme-color"]');
     if (!metaTheme) {

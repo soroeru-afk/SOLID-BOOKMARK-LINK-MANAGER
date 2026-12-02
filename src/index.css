@@ -17,15 +17,15 @@
 }
 
 :root {
-  --theme-base-bg: #e2e8f0;
+  --theme-base-bg: #efefef;
   --theme-panel-bg: #ffffff;
   --theme-input-bg: #ffffff;
-  --theme-border-main: #94a3b8;
-  --theme-border-light: #475569;
-  --theme-text-dim: #334155;
-  --theme-text-normal: #0f172a;
+  --theme-border-main: #c4c4c4;
+  --theme-border-light: #666666;
+  --theme-text-dim: #525252;
+  --theme-text-normal: #1f1f1f;
   --theme-text-bright: #000000;
-  --theme-accent-bg: #475569;
+  --theme-accent-bg: #525252;
   --theme-accent-text: #ffffff;
 
   --app-font: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -53,16 +53,30 @@
 }
 
 [data-theme="light"] {
-  /* 高コントラスト・インダストリアル LIGHT パレット（完全ニュートラルグレー基調・青ではなくグレー） */
-  --theme-base-bg: #e2e8f0;
+  /* 高コントラスト・ニュートラル LIGHT パレット（青みを除いたクリーンな無彩色ライト） */
+  --theme-base-bg: #efefef;
   --theme-panel-bg: #ffffff;
   --theme-input-bg: #ffffff;
-  --theme-border-main: #94a3b8;
-  --theme-border-light: #475569;
-  --theme-text-dim: #334155;
-  --theme-text-normal: #0f172a;
+  --theme-border-main: #c4c4c4;
+  --theme-border-light: #666666;
+  --theme-text-dim: #525252;
+  --theme-text-normal: #1f1f1f;
   --theme-text-bright: #000000;
-  --theme-accent-bg: #475569;
+  --theme-accent-bg: #525252;
+  --theme-accent-text: #ffffff;
+}
+
+[data-theme="gray"] {
+  /* SOLID INDUSTRIAL GRAY パレット（完全無彩色・工業的ソリッドグレー基調） */
+  --theme-base-bg: #dcdcdc;
+  --theme-panel-bg: #ffffff;
+  --theme-input-bg: #f5f5f5;
+  --theme-border-main: #a3a3a3;
+  --theme-border-light: #525252;
+  --theme-text-dim: #525252;
+  --theme-text-normal: #262626;
+  --theme-text-bright: #0a0a0a;
+  --theme-accent-bg: #4a4a4a;
   --theme-accent-text: #ffffff;
 }
 
