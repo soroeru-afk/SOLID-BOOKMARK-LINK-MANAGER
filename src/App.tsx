@@ -3,6 +3,7 @@ import Sidebar from './components/Sidebar';
 import SearchModule, { SearchScope } from './components/SearchModule';
 import NotebookList from './components/NotebookList';
 import Header from './components/Header';
+import IconModal from './components/IconModal';
 import { Category, Notebook } from './types';
 import { Language } from './i18n';
 import { parseNetscapeBookmarks } from './utils/bookmarkParser';
@@ -15,6 +16,15 @@ import { FolderManager } from './components/FolderManager';
 import { LinkOpenMode, WindowSizePreset, CustomWindowDimensions } from './utils/windowOpener';
 import { insertCategoryInHierarchy, partitionCategories } from './utils/categoryUtils';
 import { ColorPreset, getColorPresets, saveColorPresets } from './utils/colorPresets';
+import {
+  MarkColorMode,
+  getMarkColorMode,
+  saveMarkColorMode,
+  getCustomMarkColors,
+  saveCustomMarkColors,
+  getCustomMonoColorsByTheme,
+  saveCustomMonoColorsByTheme,
+} from './utils/markPresets';
 import { ImportComparisonModal, ComparisonItem } from './components/ImportComparisonModal';
 
 export type Theme = 'black' | 'red' | 'dark' | 'light' | 'gray' | 'paper' | 'pink';
@@ -122,6 +132,7 @@ export default function App() {
   const [notification, setNotification] = useState<string | null>(null);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState<boolean>(false);
   const [isBookmarkletModalOpen, setIsBookmarkletModalOpen] = useState<boolean>(false);
+  const [isIconModalOpen, setIsIconModalOpen] = useState<boolean>(false);
 
   // インポート比較モーダル用ステート (Prompt Mixer風 比較・重複防止)
   const [comparisonImportData, setComparisonImportData] = useState<{
@@ -223,9 +234,74 @@ export default function App() {
   });
 
   const toggleShowListColors = () => {
+    if (!showColors) {
+      setShowColors(true);
+      localStorage.setItem('show_colors', 'true');
+      setShowListColors(true);
+      localStorage.setItem('show_list_colors', 'true');
+      return;
+    }
     setShowListColors(prev => {
       const next = !prev;
       localStorage.setItem('show_list_colors', String(next));
+      return next;
+    });
+  };
+
+  // カード表示でのカラー反映 表示・非表示ステート (localStorage永続化)
+  const [showCardColors, setShowCardColors] = useState<boolean>(() => {
+    const saved = localStorage.getItem('show_card_colors');
+    return saved !== null ? saved === 'true' : true;
+  });
+
+  const toggleShowCardColors = () => {
+    if (!showColors) {
+      setShowColors(true);
+      localStorage.setItem('show_colors', 'true');
+      setShowCardColors(true);
+      localStorage.setItem('show_card_colors', 'true');
+      return;
+    }
+    setShowCardColors(prev => {
+      const next = !prev;
+      localStorage.setItem('show_card_colors', String(next));
+      return next;
+    });
+  };
+
+  // マークの配色モード（個別カラー / テーマ別単色）＆カスタム色ステート
+  const [markColorMode, setMarkColorMode] = useState<MarkColorMode>(() => getMarkColorMode());
+  const [customMarkColors, setCustomMarkColors] = useState<Record<string, string>>(() => getCustomMarkColors());
+  const [customMonoColorsByTheme, setCustomMonoColorsByTheme] = useState<Record<string, string>>(() => getCustomMonoColorsByTheme());
+  const activeCustomMonoColor = customMonoColorsByTheme[theme] || null;
+
+  const handleSetMarkColorMode = (mode: MarkColorMode) => {
+    setMarkColorMode(mode);
+    saveMarkColorMode(mode);
+  };
+
+  const handleUpdateMarkColor = (markId: string, color: string) => {
+    setCustomMarkColors(prev => {
+      const next = { ...prev, [markId]: color };
+      saveCustomMarkColors(next);
+      return next;
+    });
+  };
+
+  const handleResetMarkColors = () => {
+    setCustomMarkColors({});
+    saveCustomMarkColors({});
+  };
+
+  const handleUpdateMonoColor = (color: string | null) => {
+    setCustomMonoColorsByTheme(prev => {
+      const next = { ...prev };
+      if (color && color.trim()) {
+        next[theme] = color.trim();
+      } else {
+        delete next[theme];
+      }
+      saveCustomMonoColorsByTheme(next);
       return next;
     });
   };
@@ -595,11 +671,12 @@ export default function App() {
     setCategories(newCategories);
   };
 
-  const addNotebooks = (items: {title: string, url: string, categoryId: string}[]) => {
+  const addNotebooks = (items: {title: string, url: string, categoryId: string, color?: string, mark?: string}[]) => {
+    const baseMs = Date.now();
     const newNotebooks = items.map((item, index) => ({
-      id: Date.now().toString(36) + '_' + index,
+      id: baseMs.toString(36) + '_' + index,
       ...item,
-      createdAt: Date.now()
+      createdAt: baseMs - index
     }));
     setNotebooks([...newNotebooks, ...notebooks]);
   };
@@ -613,6 +690,7 @@ export default function App() {
       title: realTarget.title,
       url: realTarget.url,
       color: realTarget.color, // コピー元の色を継承
+      mark: realTarget.mark, // コピー元のマークを継承
       categoryId: destinationCategoryId,
       createdAt: Date.now(),
       isShortcut: true,
@@ -636,6 +714,7 @@ export default function App() {
       ? (language === 'JP' ? '未割り当て' : 'Unassigned') 
       : (targetCat?.name || targetCat?.path || destinationCategoryId);
 
+    const baseMs = Date.now();
     const newShortcuts: Notebook[] = [];
     for (const id of selectedIds) {
       const original = notebooks.find(nb => nb.id === id);
@@ -645,12 +724,13 @@ export default function App() {
       const realTarget = notebooks.find(nb => nb.id === realTargetId) || original;
 
       newShortcuts.push({
-        id: 'sc_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6) + '_' + Math.random().toString(36).substring(2, 5),
+        id: 'sc_' + baseMs.toString(36) + '_' + Math.random().toString(36).substring(2, 6) + '_' + Math.random().toString(36).substring(2, 5),
         title: realTarget.title,
         url: realTarget.url,
         color: realTarget.color, // コピー元の色を継承
+        mark: realTarget.mark, // コピー元のマークを継承
         categoryId: isUnassigned ? '' : destinationCategoryId,
-        createdAt: Date.now(),
+        createdAt: baseMs - newShortcuts.length,
         isShortcut: true,
         targetId: realTargetId
       });
@@ -671,8 +751,8 @@ export default function App() {
   };
 
   /**
-   * カオルさまご指定: ショートカットと本体のカラー同期
-   * 本体またはショートカットのいずれかで色を変更した場合、双方が同じ色に自動連動します
+   * カオルさまご指定: ショートカットと本体のカラー・マーク同期
+   * 本体またはショートカットのいずれかで変更した場合、双方が同じ値に自動連動します
    */
   const updateNotebook = (id: string, updates: Partial<Notebook>) => {
     setNotebooks(prev => {
@@ -685,6 +765,30 @@ export default function App() {
       return prev.map(nb => {
         // 本体 または その本体を参照するすべてのショートカット、または指定IDのアイテム
         if (nb.id === rootTargetId || nb.targetId === rootTargetId || nb.id === id) {
+          return { ...nb, ...updates };
+        }
+        return nb;
+      });
+    });
+  };
+
+  /**
+   * カオルさまご指定: 複数選択したブックマークを一括更新（マーク付与・解除など、ショートカット同期付き）
+   */
+  const bulkUpdateNotebooks = (ids: string[], updates: Partial<Notebook>) => {
+    if (ids.length === 0) return;
+    setNotebooks(prev => {
+      const idSet = new Set(ids);
+      const rootTargetIds = new Set<string>();
+      for (const nb of prev) {
+        if (idSet.has(nb.id)) {
+          const rootId = (nb.isShortcut && nb.targetId) ? nb.targetId : nb.id;
+          rootTargetIds.add(rootId);
+        }
+      }
+
+      return prev.map(nb => {
+        if (idSet.has(nb.id) || rootTargetIds.has(nb.id) || (nb.targetId && rootTargetIds.has(nb.targetId))) {
           return { ...nb, ...updates };
         }
         return nb;
@@ -1016,18 +1120,24 @@ export default function App() {
     const newNotebooksToAdd: Notebook[] = [];
     const updatedIdsSet = new Set<string>();
 
+    const importBaseMs = Date.now();
     for (const item of selectedItems) {
       if (item.status === 'new') {
         newCount++;
+        const incomingCreatedAt =
+          typeof item.incoming.createdAt === 'number' && item.incoming.createdAt > 0
+            ? item.incoming.createdAt
+            : (importBaseMs - newCount);
         newNotebooksToAdd.push({
           id: 'nb_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7) + '_' + Math.random().toString(36).substring(2, 5),
           title: item.incoming.title,
           url: item.incoming.url,
           categoryId: item.incoming.categoryId,
           color: item.incoming.color,
+          mark: item.incoming.mark,
           isShortcut: item.incoming.isShortcut,
           targetId: item.incoming.targetId,
-          createdAt: Date.now()
+          createdAt: incomingCreatedAt
         });
       } else if (item.status === 'update' && item.existing) {
         updateCount++;
@@ -1040,8 +1150,10 @@ export default function App() {
             url: item.incoming.url,
             categoryId: item.incoming.categoryId,
             color: item.incoming.color !== undefined ? item.incoming.color : existingNb.color,
+            mark: item.incoming.mark !== undefined ? item.incoming.mark : existingNb.mark,
             isShortcut: item.incoming.isShortcut !== undefined ? item.incoming.isShortcut : existingNb.isShortcut,
-            targetId: item.incoming.targetId !== undefined ? item.incoming.targetId : existingNb.targetId
+            targetId: item.incoming.targetId !== undefined ? item.incoming.targetId : existingNb.targetId,
+            createdAt: existingNb.createdAt || item.incoming.createdAt || importBaseMs
           });
         }
       } else if (item.status === 'same') {
@@ -1255,6 +1367,7 @@ export default function App() {
           onOpenBookmarklet={() => setIsBookmarkletModalOpen(true)}
           sidebarPosition={sidebarPosition}
           onToggleSidebarPosition={toggleSidebarPosition}
+          onOpenIconModal={() => setIsIconModalOpen(true)}
         />
 
         {/* メイン画面 ビュー切り替えタブ（03 ブックマーク一覧 / 04 フォルダー管理） */}
@@ -1333,6 +1446,7 @@ export default function App() {
               onDelete={deleteNotebooks} 
               onDeleteCategory={deleteCategory}
               onUpdate={updateNotebook}
+              onBulkUpdate={bulkUpdateNotebooks}
               onMoveNotebooks={moveNotebooksToCategory}
               onReorder={reorderNotebooks}
               onMoveOrder={moveNotebooksOrder}
@@ -1352,7 +1466,17 @@ export default function App() {
               showColors={showColors}
               showListColors={showListColors}
               onToggleShowListColors={toggleShowListColors}
+              showCardColors={showCardColors}
+              onToggleShowCardColors={toggleShowCardColors}
               onResetAllColors={handleResetAllColors}
+              markColorMode={markColorMode}
+              onSetMarkColorMode={handleSetMarkColorMode}
+              customMarkColors={customMarkColors}
+              onUpdateMarkColor={handleUpdateMarkColor}
+              onResetMarkColors={handleResetMarkColors}
+              theme={theme}
+              customMonoColor={activeCustomMonoColor}
+              onUpdateMonoColor={handleUpdateMonoColor}
               onCreateShortcut={handleCreateShortcut}
               onBulkCreateShortcuts={handleBulkCreateShortcuts}
             />
@@ -1406,6 +1530,13 @@ export default function App() {
         className="hidden" 
         ref={stockFileInputRef} 
         onChange={handleStockFileSelected} 
+      />
+
+      {/* アイコン変更 / 専用アイコン保管庫 モーダル */}
+      <IconModal 
+        isOpen={isIconModalOpen} 
+        onClose={() => setIsIconModalOpen(false)} 
+        language={language} 
       />
     </div>
   );

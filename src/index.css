@@ -188,6 +188,15 @@ select option {
   background-color: var(--theme-text-dim);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* ソリッド・ミュージックプレイヤー風 スクエアスライダー (SOLID FADER) */
 input[type="range"].solid-slider {
   -webkit-appearance: none;

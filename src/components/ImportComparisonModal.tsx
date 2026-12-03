@@ -14,6 +14,8 @@ export interface ComparisonItem {
     categoryId: string;
     categoryName?: string;
     color?: string;
+    mark?: string;
+    createdAt?: number;
     isShortcut?: boolean;
     targetId?: string;
   };
@@ -24,6 +26,8 @@ export interface ComparisonItem {
     categoryId: string;
     categoryName?: string;
     color?: string;
+    mark?: string;
+    createdAt?: number;
     isShortcut?: boolean;
     targetId?: string;
   };
@@ -202,6 +206,8 @@ export function ImportComparisonModal({
             categoryId: targetCatId,
             categoryName: incCatName,
             color: inc.color,
+            mark: inc.mark,
+            createdAt: inc.createdAt,
             isShortcut: inc.isShortcut,
             targetId: inc.targetId
           },
@@ -224,6 +230,9 @@ export function ImportComparisonModal({
         if (inc.color !== existingMatch.color) {
           diffs.push('color');
         }
+        if (inc.mark !== existingMatch.mark) {
+          diffs.push('mark');
+        }
 
         if (diffs.length > 0) {
           // 内容に違いがある -> 変更・競合 (update)
@@ -236,6 +245,8 @@ export function ImportComparisonModal({
               categoryId: inc.categoryId || '',
               categoryName: incCatName,
               color: inc.color,
+              mark: inc.mark,
+              createdAt: inc.createdAt,
               isShortcut: inc.isShortcut,
               targetId: inc.targetId
             },
@@ -246,6 +257,8 @@ export function ImportComparisonModal({
               categoryId: existingMatch.categoryId || '',
               categoryName: existCatName,
               color: existingMatch.color,
+              mark: existingMatch.mark,
+              createdAt: existingMatch.createdAt,
               isShortcut: existingMatch.isShortcut,
               targetId: existingMatch.targetId
             },
@@ -262,6 +275,8 @@ export function ImportComparisonModal({
               categoryId: inc.categoryId || '',
               categoryName: incCatName,
               color: inc.color,
+              mark: inc.mark,
+              createdAt: inc.createdAt,
               isShortcut: inc.isShortcut,
               targetId: inc.targetId
             },
@@ -272,6 +287,8 @@ export function ImportComparisonModal({
               categoryId: existingMatch.categoryId || '',
               categoryName: existCatName,
               color: existingMatch.color,
+              mark: existingMatch.mark,
+              createdAt: existingMatch.createdAt,
               isShortcut: existingMatch.isShortcut,
               targetId: existingMatch.targetId
             },

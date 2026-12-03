@@ -20,11 +20,22 @@ export function parseNetscapeBookmarks(htmlContent: string): ParseResult {
   const categories: Category[] = [];
   const notebooks: Notebook[] = [];
 
+  const importBaseMs = Date.now();
+  const parseAddDateMs = (raw: string | null, fallbackOffset: number): number => {
+    if (raw) {
+      const num = Number(raw);
+      if (Number.isFinite(num) && num > 0) {
+        return num > 1e12 ? Math.floor(num) : Math.floor(num * 1000);
+      }
+    }
+    return importBaseMs - fallbackOffset;
+  };
+
   const rootDl = doc.querySelector('dl');
   if (!rootDl) {
     // 万が一DLタグがない場合のフォールバック
     const allA = Array.from(doc.querySelectorAll('a'));
-    allA.forEach(a => {
+    allA.forEach((a, idx) => {
       const url = a.getAttribute('href');
       if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
         notebooks.push({
@@ -32,7 +43,7 @@ export function parseNetscapeBookmarks(htmlContent: string): ParseResult {
           title: a.textContent?.trim() || url,
           url,
           categoryId: '',
-          createdAt: parseInt(a.getAttribute('add_date') || '0') * 1000 || Date.now(),
+          createdAt: parseAddDateMs(a.getAttribute('add_date'), idx),
         });
       }
     });
@@ -83,7 +94,7 @@ export function parseNetscapeBookmarks(htmlContent: string): ParseResult {
               title: a.textContent?.trim() || url,
               url,
               categoryId: parentCatId || '',
-              createdAt: parseInt(a.getAttribute('add_date') || '0') * 1000 || Date.now(),
+              createdAt: parseAddDateMs(a.getAttribute('add_date'), notebooks.length),
             });
           }
         } else {

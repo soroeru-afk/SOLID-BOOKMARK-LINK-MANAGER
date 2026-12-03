@@ -1,14 +1,23 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Database, FileText, Trash2, CheckSquare, Square, Pencil, FolderOpen, Folder, ChevronRight, CornerDownRight, Layers, Plus, BookmarkPlus, GripVertical, AppWindow, ExternalLink, ChevronDown, ChevronUp, SlidersHorizontal, Maximize2, Save, Check, LayoutGrid, List, Copy, Globe, RotateCcw, ArrowUpToLine, ArrowDownToLine, ArrowUp, ArrowDown, X, Palette, Sliders, Link2, Star, Bookmark } from 'lucide-react';
+import { Database, FileText, Trash2, CheckSquare, Square, Pencil, FolderOpen, Folder, ChevronRight, CornerDownRight, Layers, Plus, BookmarkPlus, GripVertical, AppWindow, ExternalLink, ChevronDown, ChevronUp, SlidersHorizontal, Maximize2, Save, Check, LayoutGrid, List, Copy, Globe, RotateCcw, ArrowUpToLine, ArrowDownToLine, ArrowUp, ArrowDown, X, Palette, Sliders, Link2, Star, Bookmark, ArrowUpDown } from 'lucide-react';
 import { Notebook, Category } from '../types';
 import { Language, i18n } from '../i18n';
 import AddNotebookForm from './AddNotebookForm';
 import { openLink, LinkOpenMode, WindowSizePreset, CustomWindowDimensions } from '../utils/windowOpener';
 import { ColorPreset, getColorPresetById } from '../utils/colorPresets';
 import { getCategoryIndentedLabel, partitionCategories, getStockCategoryOptionLabel } from '../utils/categoryUtils';
+import {
+  MARK_PRESETS,
+  MARK_COLOR_SWATCHES,
+  MarkColorMode,
+  getMarkPresetById,
+  resolveMarkColor,
+  MarkIcon,
+} from '../utils/markPresets';
 import { CreateShortcutModal } from './CreateShortcutModal';
 
 export type ViewMode = 'list' | 'grid';
+export type SortOrder = 'manual' | 'date-desc' | 'date-asc';
 
 export interface ColumnWidths {
   source: number;
@@ -18,7 +27,7 @@ export interface ColumnWidths {
 
 const DEFAULT_COLUMN_WIDTHS: ColumnWidths = {
   source: 140,
-  timestamp: 100,
+  timestamp: 122,
   directory: 130,
 };
 
@@ -39,10 +48,11 @@ interface Props {
   onDelete: (ids: string[]) => void;
   onDeleteCategory?: (id: string) => void;
   onUpdate: (id: string, updates: Partial<Notebook>) => void;
+  onBulkUpdate?: (ids: string[], updates: Partial<Notebook>) => void;
   onMoveNotebooks?: (notebookIds: string[], targetCategoryId: string) => void;
   onReorder?: (sourceId: string, targetId: string) => void;
   onMoveOrder?: (selectedIds: string[], direction: 'top' | 'up' | 'down' | 'bottom', contextIds: string[]) => void;
-  onAdd: (items: {title: string, url: string, categoryId: string, color?: string}[]) => void;
+  onAdd: (items: {title: string, url: string, categoryId: string, color?: string, mark?: string}[]) => void;
   onAddCategory?: (name: string, parentId?: string | null) => string | void;
   searchQuery: string;
   language: Language;
@@ -58,7 +68,17 @@ interface Props {
   showColors?: boolean;
   showListColors?: boolean;
   onToggleShowListColors?: () => void;
+  showCardColors?: boolean;
+  onToggleShowCardColors?: () => void;
   onResetAllColors?: () => void;
+  markColorMode?: MarkColorMode;
+  onSetMarkColorMode?: (mode: MarkColorMode) => void;
+  customMarkColors?: Record<string, string>;
+  onUpdateMarkColor?: (markId: string, color: string) => void;
+  onResetMarkColors?: () => void;
+  theme?: string;
+  customMonoColor?: string | null;
+  onUpdateMonoColor?: (color: string | null) => void;
   onCreateShortcut?: (targetNotebook: Notebook, destinationCategoryId: string) => void;
   onBulkCreateShortcuts?: (selectedIds: string[], destinationCategoryId: string) => void;
 }
@@ -74,6 +94,7 @@ export default function NotebookList({
   onDelete, 
   onDeleteCategory,
   onUpdate, 
+  onBulkUpdate,
   onMoveNotebooks,
   onReorder,
   onMoveOrder,
@@ -93,7 +114,17 @@ export default function NotebookList({
   showColors = true,
   showListColors = true,
   onToggleShowListColors,
+  showCardColors = true,
+  onToggleShowCardColors,
   onResetAllColors,
+  markColorMode = 'preset',
+  onSetMarkColorMode,
+  customMarkColors = {},
+  onUpdateMarkColor,
+  onResetMarkColors,
+  theme = 'black',
+  customMonoColor = null,
+  onUpdateMonoColor,
   onCreateShortcut,
   onBulkCreateShortcuts
 }: Props) {
@@ -145,6 +176,106 @@ export default function NotebookList({
 
   // アクティブなカラーピッカーのID
   const [activeColorPickerId, setActiveColorPickerId] = useState<string | null>(null);
+
+  // マーク絞り込み・マーク選択ポップオーバー・並び順ステート
+  const [activeMarkFilter, setActiveMarkFilter] = useState<string | null>(null);
+  const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
+    const saved = localStorage.getItem('bookmark_sort_order');
+    return (saved === 'manual' || saved === 'date-desc' || saved === 'date-asc') ? saved : 'manual';
+  });
+  useEffect(() => {
+    localStorage.setItem('bookmark_sort_order', sortOrder);
+  }, [sortOrder]);
+
+  const [markPickerState, setMarkPickerState] = useState<{
+    mode: 'bulk' | 'single';
+    targetId?: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [isEditingMarkColors, setIsEditingMarkColors] = useState(false);
+  const [editingColorMarkId, setEditingColorMarkId] = useState<string>('pin');
+  const markPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!markPickerState) return;
+    const handleOutside = (ev: MouseEvent) => {
+      if (markPopoverRef.current && !markPopoverRef.current.contains(ev.target as Node)) {
+        setMarkPickerState(null);
+      }
+    };
+    const handleEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMarkPickerState(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [markPickerState]);
+
+  // ポップオーバーの高さが変化した時に画面外へはみ出さないよう補正
+  useEffect(() => {
+    if (!markPickerState || !markPopoverRef.current) return;
+    const rect = markPopoverRef.current.getBoundingClientRect();
+    if (rect.bottom > window.innerHeight - 8) {
+      const newTop = Math.max(8, window.innerHeight - rect.height - 8);
+      if (Math.abs(newTop - markPickerState.top) > 2) {
+        setMarkPickerState(prev => (prev ? { ...prev, top: newTop } : prev));
+      }
+    }
+  }, [markPickerState, isEditingMarkColors]);
+
+  const openMarkPicker = (
+    e: React.MouseEvent<HTMLElement>,
+    mode: 'bulk' | 'single',
+    targetId?: string,
+    startColorEdit = false
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (
+      markPickerState &&
+      markPickerState.mode === mode &&
+      markPickerState.targetId === targetId &&
+      isEditingMarkColors === startColorEdit
+    ) {
+      setMarkPickerState(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popoverWidth = 248;
+    const popoverHeight = startColorEdit ? 380 : 260;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popoverWidth - 8));
+    const openAbove = rect.bottom + popoverHeight + 8 > window.innerHeight && rect.top > popoverHeight + 8;
+    const top = openAbove ? Math.max(8, rect.top - popoverHeight - 6) : Math.min(rect.bottom + 6, window.innerHeight - popoverHeight - 8);
+    setIsEditingMarkColors(startColorEdit);
+    if (targetId) {
+      const nbItem = allNotebooksMap.get(targetId) || notebooks.find(n => n.id === targetId);
+      const nbTarget = (nbItem?.isShortcut && nbItem?.targetId) ? allNotebooksMap.get(nbItem.targetId) : nbItem;
+      const mId = nbItem?.mark || nbTarget?.mark;
+      if (mId) setEditingColorMarkId(mId);
+    }
+    setMarkPickerState({ mode, targetId, top, left });
+  };
+
+  const handleApplyMark = (markId: string | undefined) => {
+    if (!markPickerState) return;
+    if (markPickerState.mode === 'bulk') {
+      if (selectedIds.size === 0) return;
+      const ids = Array.from<string>(selectedIds);
+      if (onBulkUpdate) {
+        onBulkUpdate(ids, { mark: markId });
+      } else {
+        ids.forEach((id) => onUpdate(id, { mark: markId }));
+      }
+      setMarkPickerState(null);
+    } else if (markPickerState.targetId) {
+      onUpdate(markPickerState.targetId, { mark: markId });
+      setMarkPickerState(null);
+    }
+  };
 
   // ビューモード（リスト表示 / カード表示）
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -377,7 +508,11 @@ export default function NotebookList({
     return crumbs;
   }, [activeCategoryId, catMap]);
 
-  const filteredNotebooks = useMemo(() => {
+  // 全ブックマークIDマップ (O(1)参照)
+  const allNotebooksMap = useMemo(() => new Map<string, Notebook>(allNotebooks.map(n => [n.id, n])), [allNotebooks]);
+
+  // 検索フィルタ適用後のベースリスト
+  const baseFilteredNotebooks = useMemo(() => {
     if (!searchQuery.trim()) return notebooks;
     const q = searchQuery.toLowerCase().trim();
     return notebooks.filter(nb => 
@@ -385,6 +520,41 @@ export default function NotebookList({
       nb.url.toLowerCase().includes(q)
     );
   }, [notebooks, searchQuery]);
+
+  // 現在の表示プール内におけるマーク別件数集計
+  const { markCounts, anyMarkedCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let anyCount = 0;
+    for (const nb of baseFilteredNotebooks) {
+      const target = (nb.isShortcut && nb.targetId) ? allNotebooksMap.get(nb.targetId) : undefined;
+      const effMark = nb.mark || target?.mark;
+      if (effMark) {
+        anyCount++;
+        counts.set(effMark, (counts.get(effMark) || 0) + 1);
+      }
+    }
+    return { markCounts: counts, anyMarkedCount: anyCount };
+  }, [baseFilteredNotebooks, allNotebooksMap]);
+
+  // マーク絞り込み＋登録日時並び替えを適用した最終リスト
+  const filteredNotebooks = useMemo(() => {
+    let list = baseFilteredNotebooks;
+    if (activeMarkFilter) {
+      list = list.filter(nb => {
+        const target = (nb.isShortcut && nb.targetId) ? allNotebooksMap.get(nb.targetId) : undefined;
+        const effMark = nb.mark || target?.mark;
+        if (activeMarkFilter === '__ANY__') return Boolean(effMark);
+        return effMark === activeMarkFilter;
+      });
+    }
+    if (sortOrder === 'date-desc') {
+      return [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+    if (sortOrder === 'date-asc') {
+      return [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    }
+    return list;
+  }, [baseFilteredNotebooks, activeMarkFilter, sortOrder, allNotebooksMap]);
 
   // 高速なインクリメンタル描画スライス
   const displayedNotebooks = useMemo(() => {
@@ -401,8 +571,29 @@ export default function NotebookList({
   };
 
   const formatDate = (ms: number) => {
+    if (!ms || isNaN(ms)) return '----/--/--';
     const d = new Date(ms);
     return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
+  };
+
+  const formatDateTime = (ms: number) => {
+    if (!ms || isNaN(ms)) return '----/--/-- --:--';
+    const d = new Date(ms);
+    return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  };
+
+  const formatFullDateTime = (ms: number) => {
+    if (!ms || isNaN(ms)) return '';
+    const d = new Date(ms);
+    return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+  };
+
+  const cycleTimestampSort = () => {
+    setSortOrder(prev => {
+      if (prev === 'manual') return 'date-desc';
+      if (prev === 'date-desc') return 'date-asc';
+      return 'manual';
+    });
   };
 
   const handleOpenLink = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
@@ -851,12 +1042,51 @@ export default function NotebookList({
       <div className="flex flex-col gap-1.5 border-b border-border-main pb-2 mb-2 px-1 shrink-0">
             {/* 上段: 基本情報 ＆ 表示・追加コントロール */}
             <div className="flex items-center justify-between gap-2 text-[10px] text-text-dim">
-              <div className="flex items-center gap-2 overflow-hidden">
+              <div className="flex items-center gap-2 overflow-hidden flex-wrap">
                 <span className="font-bold text-text-normal flex items-center gap-1 shrink-0">
                   <FileText size={11} className="text-text-bright" />
                   {t.directBookmarks}
                 </span>
-                <span className="truncate">&nbsp;|&nbsp; {t.sortDate} &nbsp; {t.totalRecs} <strong className="text-text-bright font-mono">{filteredNotebooks.length}</strong></span>
+                <span className="text-border-main">|</span>
+                {/* 登録日・手動順 並び替えトグル */}
+                <div className="inline-flex items-center border border-border-main bg-base-bg rounded-2xs text-[9px] font-mono overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSortOrder('manual')}
+                    className={`px-1.5 py-0.5 transition-colors cursor-pointer ${
+                      sortOrder === 'manual' ? 'bg-border-light text-white font-bold' : 'text-text-dim hover:text-text-bright'
+                    }`}
+                    title={language === 'JP' ? '手動並び替え順（ドラッグ・上下ボタン順）' : 'Manual order'}
+                  >
+                    {language === 'JP' ? '手動順' : 'MANUAL'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortOrder('date-desc')}
+                    className={`px-1.5 py-0.5 border-l border-border-main/60 transition-colors cursor-pointer ${
+                      sortOrder === 'date-desc' ? 'bg-border-light text-white font-bold' : 'text-text-dim hover:text-text-bright'
+                    }`}
+                    title={language === 'JP' ? '登録日時が新しい順に並び替え' : 'Sort newest first'}
+                  >
+                    {language === 'JP' ? '日付 ↓' : 'DATE ↓'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortOrder('date-asc')}
+                    className={`px-1.5 py-0.5 border-l border-border-main/60 transition-colors cursor-pointer ${
+                      sortOrder === 'date-asc' ? 'bg-border-light text-white font-bold' : 'text-text-dim hover:text-text-bright'
+                    }`}
+                    title={language === 'JP' ? '登録日時が古い順に並び替え' : 'Sort oldest first'}
+                  >
+                    {language === 'JP' ? '日付 ↑' : 'DATE ↑'}
+                  </button>
+                </div>
+                <span className="truncate text-[10px]">
+                  {t.totalRecs} <strong className="text-text-bright font-mono">{filteredNotebooks.length}</strong>
+                  {activeMarkFilter && baseFilteredNotebooks.length !== filteredNotebooks.length && (
+                    <span className="text-text-dim/80 font-mono"> / {baseFilteredNotebooks.length}</span>
+                  )}
+                </span>
                 {selectedIds.size > 0 && (
                   <span className="ml-1 px-1.5 py-0.5 bg-border-main text-text-bright text-[9px] font-mono font-bold shrink-0">
                     {language === 'JP' ? `選択中: ${selectedIds.size}件` : `SELECTED: ${selectedIds.size}`}
@@ -884,8 +1114,8 @@ export default function NotebookList({
                   <span>{isAddFormOpen ? t.closeForm : t.addBookmark}</span>
                 </button>
 
-                {/* モード別コントロール領域（厳密な固定幅 w-[215px] を確保し、カード/リスト切替時に「ブックマーク追加」ボタンの位置が1pxもブレないように完全固定） */}
-                <div className="w-[215px] flex items-center justify-end gap-1.5 shrink-0">
+                {/* モード別コントロール領域（厳密な固定幅 w-[266px] を確保し、カード/リスト切替時に「ブックマーク追加」ボタンの位置がブレないよう固定） */}
+                <div className="w-[266px] flex items-center justify-end gap-1.5 shrink-0">
                   {viewMode === 'list' && (
                     <>
                       {/* リスト列幅リセット */}
@@ -905,15 +1135,15 @@ export default function NotebookList({
                           type="button"
                           onClick={onToggleShowListColors}
                           className={`w-[115px] h-6 flex items-center justify-center gap-1 border transition-colors text-[9px] font-mono font-bold cursor-pointer shrink-0 select-none ${
-                            showListColors
-                              ? 'border-accent-text bg-accent-bg/30 text-accent-text'
+                            (showColors && showListColors)
+                              ? 'border-border-light bg-accent-bg text-accent-text'
                               : 'border-border-main bg-base-bg text-text-dim hover:text-text-bright'
                           }`}
                           title={language === 'JP' ? 'リスト表示でのカラーハイライトの表示/非表示を切り替え' : 'Toggle list row color highlight'}
                         >
                           <Palette size={10} className="shrink-0" />
                           <span className="w-[82px] inline-block text-center font-mono leading-none">
-                            {showListColors ? (language === 'JP' ? 'リスト色: ON' : 'LIST COLOR: ON') : (language === 'JP' ? 'リスト色: OFF' : 'LIST COLOR: OFF')}
+                            {(showColors && showListColors) ? (language === 'JP' ? 'リスト色: ON' : 'LIST COLOR: ON') : (language === 'JP' ? 'リスト色: OFF' : 'LIST COLOR: OFF')}
                           </span>
                         </button>
                       )}
@@ -921,30 +1151,48 @@ export default function NotebookList({
                   )}
 
                   {viewMode === 'grid' && (
-                    /* カードサイズ調整スライダー（カード表示時） */
-                    <div 
-                      className="h-6 flex items-center gap-1.5 px-2 border border-border-main bg-base-bg text-text-dim hover:text-text-bright transition-colors select-none shrink-0 w-full justify-between"
-                      title={language === 'JP' ? 'カード表示のサイズを調整' : 'Adjust card size'}
-                    >
-                      <div className="flex items-center gap-1 shrink-0">
-                        <Sliders size={10} className="text-text-dim shrink-0" />
-                        <span className="font-mono text-[9px] font-bold text-text-dim shrink-0">
-                          {language === 'JP' ? 'カード:' : 'SIZE:'}
+                    <>
+                      {/* カードサイズ調整スライダー（カード表示時） */}
+                      <div 
+                        className="flex-1 min-w-0 h-6 flex items-center gap-1 px-1.5 border border-border-main bg-base-bg text-text-dim hover:text-text-bright transition-colors select-none justify-between"
+                        title={language === 'JP' ? 'カード表示のサイズを調整' : 'Adjust card size'}
+                      >
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Sliders size={10} className="text-text-dim shrink-0" />
+                        </div>
+                        <input 
+                          type="range"
+                          min={160}
+                          max={380}
+                          step={10}
+                          value={cardSize}
+                          onChange={(e) => setCardSize(Number(e.target.value))}
+                          className="solid-slider flex-1 min-w-[48px]"
+                        />
+                        <span className="font-mono font-bold text-text-bright text-[9px] w-[32px] text-right shrink-0">
+                          {cardSize}PX
                         </span>
                       </div>
-                      <input 
-                        type="range"
-                        min={160}
-                        max={380}
-                        step={10}
-                        value={cardSize}
-                        onChange={(e) => setCardSize(Number(e.target.value))}
-                        className="solid-slider w-14 sm:w-16"
-                      />
-                      <span className="font-mono font-bold text-text-bright text-[9px] w-[34px] text-right shrink-0">
-                        {cardSize}PX
-                      </span>
-                    </div>
+
+                      {/* カード表示カラー ON/OFF ボタン */}
+                      {onToggleShowCardColors && (
+                        <button
+                          type="button"
+                          onClick={onToggleShowCardColors}
+                          className={`w-[100px] h-6 flex items-center justify-center gap-1 border transition-colors text-[9px] font-mono font-bold cursor-pointer shrink-0 select-none ${
+                            (showColors && showCardColors)
+                              ? 'border-border-light bg-accent-bg text-accent-text'
+                              : 'border-border-main bg-base-bg text-text-dim hover:text-text-bright'
+                          }`}
+                          title={language === 'JP' ? 'カード表示での背景色・カラー表示のオン/オフを切り替え' : 'Toggle card background colors'}
+                        >
+                          <Palette size={10} className="shrink-0" />
+                          <span className="font-mono leading-none">
+                            {(showColors && showCardColors) ? (language === 'JP' ? 'カラー: ON' : 'COLOR: ON') : (language === 'JP' ? 'カラー: OFF' : 'COLOR: OFF')}
+                          </span>
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -982,8 +1230,8 @@ export default function NotebookList({
               </div>
             </div>
 
-            {/* 下段: アクションバー（ミュージックプレイヤー風の洗練されたシンプルボタン配置・位置固定でブレなし） */}
-            <div className="flex items-center gap-2 text-[10px] text-text-dim bg-panel-bg border border-border-main px-2 py-1 overflow-x-auto no-scrollbar shadow-2xs">
+            {/* 下段: アクションバー（ミュージックプレイヤー風の洗練されたシンプルボタン配置・横スクロールバーなし） */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-text-dim bg-panel-bg border border-border-main px-2 py-1 shadow-2xs">
               {/* カオルさまご指定: ミュージックプレイヤー風のシンプルな移動操作デッキ (一番上 / 上へ / 下へ / 一番下) */}
               <div 
                 className="flex items-center border border-border-main bg-base-bg rounded-xs overflow-hidden leading-none shrink-0"
@@ -993,7 +1241,7 @@ export default function NotebookList({
                 <button
                   type="button"
                   onClick={() => handleMove('top')}
-                  className="w-7 h-6 flex items-center justify-center border-r border-border-main/50 text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
+                  className="w-6 h-6 flex items-center justify-center border-r border-border-main/50 text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
                   title={language === 'JP' ? '一番上へ移動' : 'Move to top'}
                 >
                   <ArrowUpToLine size={12} />
@@ -1002,7 +1250,7 @@ export default function NotebookList({
                 <button
                   type="button"
                   onClick={() => handleMove('up')}
-                  className="w-7 h-6 flex items-center justify-center border-r border-border-main/50 text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
+                  className="w-6 h-6 flex items-center justify-center border-r border-border-main/50 text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
                   title={language === 'JP' ? '上へ移動' : 'Move up'}
                 >
                   <ArrowUp size={12} />
@@ -1011,7 +1259,7 @@ export default function NotebookList({
                 <button
                   type="button"
                   onClick={() => handleMove('down')}
-                  className="w-7 h-6 flex items-center justify-center border-r border-border-main/50 text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
+                  className="w-6 h-6 flex items-center justify-center border-r border-border-main/50 text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
                   title={language === 'JP' ? '下へ移動' : 'Move down'}
                 >
                   <ArrowDown size={12} />
@@ -1020,7 +1268,7 @@ export default function NotebookList({
                 <button
                   type="button"
                   onClick={() => handleMove('bottom')}
-                  className="w-7 h-6 flex items-center justify-center text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
+                  className="w-6 h-6 flex items-center justify-center text-text-dim hover:text-text-bright hover:bg-border-main/20 cursor-pointer transition-colors"
                   title={language === 'JP' ? '一番下へ移動' : 'Move to bottom'}
                 >
                   <ArrowDownToLine size={12} />
@@ -1031,12 +1279,12 @@ export default function NotebookList({
               <div className="h-4 w-px bg-border-main shrink-0" />
 
               {/* 2. 選択操作エリア (全選択 ＆ カオルさまご指定の「セレクトキャンセル」) */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 {/* 全選択 */}
                 <button 
                   type="button"
                   onClick={toggleSelectAll}
-                  className="h-6 px-2 flex items-center gap-1 border border-border-main bg-base-bg text-text-dim hover:text-text-bright hover:border-border-light text-[9px] font-mono font-bold transition-colors cursor-pointer rounded-xs"
+                  className="h-6 px-1.5 flex items-center gap-1 border border-border-main bg-base-bg text-text-dim hover:text-text-bright hover:border-border-light text-[9px] font-mono font-bold transition-colors cursor-pointer rounded-xs"
                   title={language === 'JP' ? 'すべてのブックマークを選択' : 'Select all bookmarks'}
                 >
                   {selectedIds.size === filteredNotebooks.length && filteredNotebooks.length > 0 ? (
@@ -1051,7 +1299,7 @@ export default function NotebookList({
                 <button 
                   type="button"
                   onClick={handleClearSelection}
-                  className="h-6 px-2 flex items-center gap-1 border border-border-main bg-base-bg text-text-dim hover:text-text-bright hover:border-border-light text-[9px] font-mono font-bold transition-colors cursor-pointer rounded-xs"
+                  className="h-6 px-1.5 flex items-center gap-1 border border-border-main bg-base-bg text-text-dim hover:text-text-bright hover:border-border-light text-[9px] font-mono font-bold transition-colors cursor-pointer rounded-xs"
                   title={language === 'JP' ? '選択状態を解除（セレクトキャンセル）' : 'Cancel selection'}
                 >
                   <X size={11} />
@@ -1062,9 +1310,30 @@ export default function NotebookList({
               {/* 仕切り線 */}
               <div className="h-4 w-px bg-border-main shrink-0" />
 
+              {/* ☆ マーク一括付与・解除ボタン */}
+              <button
+                type="button"
+                onClick={(e) => openMarkPicker(e, 'bulk')}
+                className={`h-6 px-2 flex items-center gap-1 border text-[9.5px] font-mono font-bold transition-colors cursor-pointer rounded-xs shrink-0 ${
+                  markPickerState?.mode === 'bulk'
+                    ? 'bg-border-light text-white border-border-light'
+                    : 'bg-base-bg border-border-main text-text-bright hover:border-border-light hover:bg-panel-bg'
+                }`}
+                title={language === 'JP' ? '選択した項目にマークを設定・解除' : 'Assign or clear mark for selected items'}
+              >
+                <Star size={11} className="shrink-0" />
+                <span>{language === 'JP' ? 'マーク' : 'MARK'}</span>
+                {selectedIds.size > 0 && (
+                  <span className="text-[8.5px] opacity-85">({selectedIds.size})</span>
+                )}
+              </button>
+
+              {/* 仕切り線 */}
+              <div className="h-4 w-px bg-border-main shrink-0" />
+
               {/* 3. 一括フォルダ移動 ＆ ショートカット作成（ストックリスト / ブックマーク 明確分離） */}
               {onMoveNotebooks && (
-                <div className="flex items-center gap-1.5 h-6 bg-base-bg border border-border-main px-1.5 rounded-xs shrink-0">
+                <div className="flex items-center gap-1 h-6 bg-base-bg border border-border-main px-1.5 rounded-xs shrink-0">
                   {/* コンパクトな2択区分トグル */}
                   <div className="inline-flex bg-panel-bg border border-border-main rounded-2xs text-[8.5px] font-mono overflow-hidden shrink-0">
                     <button
@@ -1100,7 +1369,7 @@ export default function NotebookList({
                     <select
                       value={bulkMoveTargetCategory}
                       onChange={(e) => setBulkMoveTargetCategory(e.target.value)}
-                      className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[135px] sm:max-w-[180px] truncate"
+                      className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[120px] sm:max-w-[155px] truncate"
                     >
                       <option value="" disabled>{language === 'JP' ? 'ストック先を選択...' : 'STOCK CATEGORY...'}</option>
                       {stockCategories.map(c => (
@@ -1111,7 +1380,7 @@ export default function NotebookList({
                     <select
                       value={bulkMoveTargetCategory}
                       onChange={(e) => setBulkMoveTargetCategory(e.target.value)}
-                      className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[135px] sm:max-w-[180px] truncate"
+                      className="bg-transparent text-text-bright text-[10px] outline-none font-mono cursor-pointer max-w-[120px] sm:max-w-[155px] truncate"
                     >
                       <option value="" disabled>{language === 'JP' ? 'BMフォルダを選択...' : 'BOOKMARK FOLDER...'}</option>
                       <option value="__UNASSIGNED__">{t.unassigned}</option>
@@ -1123,7 +1392,7 @@ export default function NotebookList({
                   <button
                     type="button"
                     onClick={handleBulkMove}
-                    className="bg-border-light text-white hover:bg-text-bright hover:text-base-bg px-2.5 py-0.5 text-[9px] font-bold font-mono transition-colors cursor-pointer rounded-xs"
+                    className="bg-border-light text-white hover:bg-text-bright hover:text-base-bg px-2 py-0.5 text-[9px] font-bold font-mono transition-colors cursor-pointer rounded-xs"
                     title={language === 'JP' ? '選択したブックマークを指定フォルダへ移動' : 'Move selected to folder'}
                   >
                     {language === 'JP' ? '移動' : 'MOVE'}
@@ -1149,7 +1418,7 @@ export default function NotebookList({
               <button 
                 type="button"
                 onClick={handleBulkDeleteClick}
-                className={`h-6 px-2 flex items-center gap-1.5 font-bold border text-[9px] font-mono shrink-0 rounded-xs transition-all cursor-pointer ${
+                className={`h-6 px-2 flex items-center gap-1 font-bold border text-[9px] font-mono shrink-0 rounded-xs transition-all cursor-pointer ${
                   confirmBulkDelete 
                     ? 'bg-red-900/60 text-red-200 border-red-500 animate-pulse' 
                     : 'text-[#d9532f] hover:text-red-600 bg-base-bg border-border-main hover:border-border-light'
@@ -1164,6 +1433,129 @@ export default function NotebookList({
                   }
                 </span>
               </button>
+            </div>
+
+            {/* マーク絞り込みフィルターバー */}
+            <div className="flex flex-wrap items-center gap-1 text-[9.5px] font-mono bg-base-bg/70 border border-border-main px-2 py-1">
+              <span className="text-text-dim font-bold mr-1 shrink-0 flex items-center gap-1">
+                <Star size={10} className="text-text-dim" />
+                <span>{language === 'JP' ? 'マーク絞込:' : 'MARK FILTER:'}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setActiveMarkFilter(null)}
+                className={`h-5 px-2 border text-[9px] transition-colors cursor-pointer rounded-2xs shrink-0 ${
+                  activeMarkFilter === null
+                    ? 'bg-border-light text-white border-border-light font-bold'
+                    : 'bg-panel-bg border-border-main text-text-dim hover:text-text-bright'
+                }`}
+              >
+                {language === 'JP' ? `すべて (${baseFilteredNotebooks.length})` : `ALL (${baseFilteredNotebooks.length})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveMarkFilter(prev => prev === '__ANY__' ? null : '__ANY__')}
+                className={`h-5 px-2 border text-[9px] transition-colors cursor-pointer rounded-2xs shrink-0 ${
+                  activeMarkFilter === '__ANY__'
+                    ? 'bg-border-light text-white border-border-light font-bold'
+                    : anyMarkedCount > 0
+                      ? 'bg-panel-bg border-border-main text-text-normal hover:text-text-bright'
+                      : 'bg-panel-bg border-border-main text-text-dim/50 hover:text-text-dim'
+                }`}
+                title={language === 'JP' ? 'マークが付いている項目のみ表示' : 'Show only items with any mark'}
+              >
+                {language === 'JP' ? `マーク付 (${anyMarkedCount})` : `MARKED (${anyMarkedCount})`}
+              </button>
+
+              <div className="h-3.5 w-px bg-border-main mx-0.5 shrink-0" />
+
+              <div className="flex flex-wrap items-center gap-1">
+                {MARK_PRESETS.map(m => {
+                  const count = markCounts.get(m.id) || 0;
+                  const isActive = activeMarkFilter === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setActiveMarkFilter(prev => prev === m.id ? null : m.id)}
+                      className={`h-5 px-1.5 flex items-center gap-1 border rounded-2xs transition-all cursor-pointer shrink-0 ${
+                        isActive
+                          ? 'bg-panel-bg border-text-bright ring-1 ring-border-light font-bold text-text-bright shadow-2xs'
+                          : count > 0
+                            ? 'bg-panel-bg border-border-main hover:border-border-light text-text-normal'
+                            : 'bg-panel-bg/60 border-border-main/60 opacity-40 hover:opacity-85 text-text-dim'
+                      }`}
+                      title={`${language === 'JP' ? m.labelJa : m.labelEn} (${count})`}
+                    >
+                      <MarkIcon markId={m.id} size={12} colorMode={markColorMode} customColors={customMarkColors} monoColor={customMonoColor} />
+                      {count > 0 && (
+                        <span className="text-[8.5px] font-bold leading-none">{count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="ml-auto flex items-center gap-1 shrink-0">
+                {activeMarkFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveMarkFilter(null)}
+                    className="h-5 px-1.5 flex items-center gap-0.5 border border-border-main bg-panel-bg text-text-dim hover:text-text-bright text-[8.5px] rounded-2xs cursor-pointer shrink-0"
+                    title={language === 'JP' ? 'マーク絞り込みを解除' : 'Clear mark filter'}
+                  >
+                    <X size={9} />
+                    <span>{language === 'JP' ? '解除' : 'CLEAR'}</span>
+                  </button>
+                )}
+
+                {/* マーク配色モード切替（個別カラー / 単色・テーマ連動） */}
+                {onSetMarkColorMode && (
+                  <button
+                    type="button"
+                    onClick={() => onSetMarkColorMode(markColorMode === 'theme' ? 'preset' : 'theme')}
+                    className={`h-5 px-2 flex items-center gap-1 border text-[8.5px] rounded-2xs cursor-pointer transition-colors shrink-0 ${
+                      markColorMode === 'theme'
+                        ? 'bg-border-light text-white border-border-light font-bold'
+                        : 'bg-panel-bg border-border-main text-text-dim hover:text-text-bright'
+                    }`}
+                    title={
+                      language === 'JP'
+                        ? 'マークの色を切り替え（個別カラー / 単色統一: テーマごとに自動またはお好みの1色を保存）'
+                        : 'Switch mark color mode (Custom Colors / Per-Theme Uniform Monochrome)'
+                    }
+                  >
+                    {markColorMode === 'theme' && customMonoColor && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-2xs border border-white/50 shrink-0"
+                        style={{ backgroundColor: customMonoColor }}
+                      />
+                    )}
+                    <span>
+                      {markColorMode === 'theme'
+                        ? (customMonoColor
+                            ? (language === 'JP' ? 'マーク色: 統一単色' : 'MARK: UNIFORM')
+                            : (language === 'JP' ? 'マーク色: テーマ単色' : 'MARK: THEME MONO'))
+                        : (language === 'JP' ? 'マーク色: 個別カラー' : 'MARK: CUSTOM COLOR')}
+                    </span>
+                  </button>
+                )}
+
+                {/* マーク色編集ショートカット */}
+                {(onUpdateMarkColor || onUpdateMonoColor) && (
+                  <button
+                    type="button"
+                    onClick={(e) => openMarkPicker(e, 'bulk', undefined, true)}
+                    className="h-5 px-1.5 flex items-center gap-1 border border-border-main bg-panel-bg text-text-dim hover:text-text-bright hover:border-border-light text-[8.5px] rounded-2xs cursor-pointer transition-colors shrink-0"
+                    title={language === 'JP' ? 'マークの色を変更（個別／単色一括）' : 'Customize mark colors'}
+                  >
+                    <Palette size={10} />
+                    <span className="hidden sm:inline">{language === 'JP' ? '色変更' : 'COLORS'}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1199,8 +1591,19 @@ export default function NotebookList({
         className="flex-1 flex flex-col overflow-y-auto pr-1 min-h-0"
       >
         {filteredNotebooks.length === 0 ? (
-          <div className="py-12 flex flex-col items-center justify-center text-text-dim/60 text-[10px] gap-2">
-            {currentSubCategories.length > 0 && !includeSubfolders ? (
+          <div className="py-12 flex flex-col items-center justify-center text-text-dim/80 text-[10px] gap-2">
+            {activeMarkFilter ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-3 bg-base-bg border border-border-main">
+                <span className="font-mono">{language === 'JP' ? 'このマークが付いたブックマークはありません' : 'NO ITEMS WITH THIS MARK'}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveMarkFilter(null)}
+                  className="px-2.5 py-1 bg-panel-bg border border-border-light text-text-bright hover:bg-border-light hover:text-white transition-colors font-mono text-[9.5px] cursor-pointer"
+                >
+                  {language === 'JP' ? '絞り込みを解除してすべて表示' : 'CLEAR MARK FILTER'}
+                </button>
+              </div>
+            ) : currentSubCategories.length > 0 && !includeSubfolders ? (
               <div className="flex flex-col items-center gap-1.5 max-w-md text-center px-4 py-3 bg-base-bg border border-border-main/50">
                 <CornerDownRight size={14} className="text-text-bright mb-1" />
                 <span className="text-text-normal font-medium">{t.noDirectBookmarksInFolder}</span>
@@ -1249,12 +1652,28 @@ export default function NotebookList({
                     </div>
                   </div>
 
-                  {/* タイムスタンプ */}
+                  {/* タイムスタンプ（クリックで新しい順 / 古い順 / 手動順を切替） */}
                   <div 
                     style={{ width: `${columnWidths.timestamp}px` }} 
                     className="shrink-0 relative hidden sm:flex items-center justify-end px-2 pr-3"
                   >
-                    <span className="truncate">{t.timestamp}</span>
+                    <button
+                      type="button"
+                      onClick={cycleTimestampSort}
+                      className={`flex items-center gap-1 truncate cursor-pointer transition-colors ${
+                        sortOrder !== 'manual' ? 'text-text-bright font-bold' : 'text-text-dim hover:text-text-bright'
+                      }`}
+                      title={language === 'JP' ? 'クリックして登録日時で並び替え（新しい順 / 古い順 / 手動順）' : 'Click to sort by registration date'}
+                    >
+                      <span className="truncate">{t.timestamp}</span>
+                      {sortOrder === 'date-desc' ? (
+                        <ChevronDown size={11} className="shrink-0" />
+                      ) : sortOrder === 'date-asc' ? (
+                        <ChevronUp size={11} className="shrink-0" />
+                      ) : (
+                        <ArrowUpDown size={9.5} className="shrink-0 opacity-60" />
+                      )}
+                    </button>
                     <div 
                       onMouseDown={(e) => startResizing('timestamp', e)}
                       className="absolute right-0 top-0 bottom-0 w-3 cursor-col-resize flex justify-center items-center group/resizer z-20"
@@ -1291,18 +1710,20 @@ export default function NotebookList({
 
                 {displayedNotebooks.map((nb) => {
                 const effectiveNb = (nb.isShortcut && nb.targetId) 
-                  ? (allNotebooks.find(target => target.id === nb.targetId) || nb) 
+                  ? (allNotebooksMap.get(nb.targetId) || nb) 
                   : nb;
                 const host = getHostname(effectiveNb.url);
                 const isDragging = draggingId === nb.id;
                 const isDragOver = dragOverId === nb.id;
                 const effectiveColor = nb.color || effectiveNb.color;
                 const preset = getColorPresetById(effectiveColor, colorPresets);
+                const effectiveMark = nb.mark || effectiveNb.mark;
+                const markPreset = getMarkPresetById(effectiveMark);
 
                 return (
                   <div
                     key={nb.id}
-                    draggable={!editingId}
+                    draggable={!editingId && sortOrder === 'manual'}
                     onDragStart={(e) => handleDragStart(e, nb.id)}
                     onDragOver={(e) => handleDragOver(e, nb.id)}
                     onDragLeave={(e) => handleDragLeave(e, nb.id)}
@@ -1452,11 +1873,30 @@ export default function NotebookList({
                       </div>
                     ) : (
                       <>
-                        {/* ノードタイトル・リンク（残り幅をすべて使い、ブラウザ枠まで広がる） */}
-                        <div className="flex-1 min-w-[140px] flex items-center gap-2.5 overflow-hidden pr-3">
-                          <div className="w-6 h-6 flex items-center justify-center bg-base-bg text-text-normal shrink-0 border border-border-main/50 group-hover:border-border-light transition-colors">
-                            {nb.isShortcut ? <Link2 size={12} className="text-text-bright font-bold" /> : <FileText size={12} />}
-                          </div>
+                        {/* ノードタイトル・リンク（タイトル前にクリック可能な大きめマークを表示） */}
+                        <div className="flex-1 min-w-[140px] flex items-center gap-2 overflow-hidden pr-3">
+                          <button
+                            type="button"
+                            onClick={(e) => openMarkPicker(e, 'single', nb.id)}
+                            className={`w-7 h-7 flex items-center justify-center shrink-0 border transition-colors cursor-pointer rounded-xs ${
+                              effectiveMark
+                                ? 'bg-base-bg border-border-light/80 hover:border-text-bright shadow-2xs'
+                                : 'bg-base-bg text-text-normal border-border-main/50 hover:border-border-light hover:text-text-bright'
+                            }`}
+                            title={
+                              effectiveMark && markPreset
+                                ? `${language === 'JP' ? 'マーク変更' : 'Change mark'}: ${language === 'JP' ? markPreset.labelJa : markPreset.labelEn}`
+                                : (language === 'JP' ? 'クリックしてマークを選択' : 'Click to set mark')
+                            }
+                          >
+                            {effectiveMark ? (
+                              <MarkIcon markId={effectiveMark} size={18} colorMode={markColorMode} customColors={customMarkColors} monoColor={customMonoColor} />
+                            ) : nb.isShortcut ? (
+                              <Link2 size={12} className="text-text-bright font-bold" />
+                            ) : (
+                              <FileText size={12} />
+                            )}
+                          </button>
                           <div className="flex items-center gap-1.5 overflow-hidden flex-1 group/edit min-w-0">
                             {nb.isShortcut && (
                               <span 
@@ -1514,8 +1954,9 @@ export default function NotebookList({
                         <div 
                           style={{ width: `${columnWidths.timestamp}px` }} 
                           className="shrink-0 hidden sm:block text-right text-text-dim text-[10px] font-mono px-2 truncate"
+                          title={formatFullDateTime(nb.createdAt)}
                         >
-                          {formatDate(nb.createdAt)}
+                          {columnWidths.timestamp >= 118 ? formatDateTime(nb.createdAt) : formatDate(nb.createdAt)}
                         </div>
 
                         {/* ディレクトリ */}
@@ -1650,7 +2091,7 @@ export default function NotebookList({
               >
                 {displayedNotebooks.map((nb) => {
                   const effectiveNb = (nb.isShortcut && nb.targetId) 
-                    ? (allNotebooks.find(target => target.id === nb.targetId) || nb) 
+                    ? (allNotebooksMap.get(nb.targetId) || nb) 
                     : nb;
                   const host = getHostname(effectiveNb.url);
                   const isSelected = selectedIds.has(nb.id);
@@ -1659,6 +2100,8 @@ export default function NotebookList({
                   const isCopied = copiedId === nb.id;
                   const effectiveColor = nb.color || effectiveNb.color;
                   const preset = getColorPresetById(effectiveColor, colorPresets);
+                  const effectiveMark = nb.mark || effectiveNb.mark;
+                  const markPreset = getMarkPresetById(effectiveMark);
 
                   const isDragging = draggingId === nb.id;
                   const isDragOver = dragOverId === nb.id;
@@ -1666,7 +2109,7 @@ export default function NotebookList({
                   return (
                     <div
                       key={nb.id}
-                      draggable={!editingId}
+                      draggable={!editingId && sortOrder === 'manual'}
                       onDragStart={(e) => handleDragStart(e, nb.id)}
                       onDragOver={(e) => handleDragOver(e, nb.id)}
                       onDragLeave={(e) => handleDragLeave(e, nb.id)}
@@ -1682,8 +2125,8 @@ export default function NotebookList({
                         isDragOver ? 'ring-2 ring-text-bright border-text-bright bg-border-main/30 scale-[1.01]' : ''
                       }`}
                       style={{
-                        backgroundColor: (showColors && preset) ? preset.bgStyle : undefined,
-                        borderColor: (showColors && preset) ? preset.borderStyle : undefined
+                        backgroundColor: (showColors && showCardColors && preset) ? preset.bgStyle : undefined,
+                        borderColor: (showColors && showCardColors && preset) ? preset.borderStyle : undefined
                       }}
                       onClick={(e) => handleRowClick(nb.id, e)}
                     >
@@ -1731,6 +2174,20 @@ export default function NotebookList({
 
                           {/* アクションボタングループ */}
                           <div className="flex items-center gap-0.5 shrink-0 relative" onDragStart={(e) => e.stopPropagation()}>
+                            {/* マーク設定ボタン */}
+                            <button
+                              type="button"
+                              onClick={(e) => openMarkPicker(e, 'single', nb.id)}
+                              className="p-1 text-text-dim hover:text-text-bright hover:bg-border-main/50 transition-colors rounded-xs cursor-pointer"
+                              title={
+                                effectiveMark && markPreset
+                                  ? `${language === 'JP' ? 'マーク変更' : 'Change mark'}: ${language === 'JP' ? markPreset.labelJa : markPreset.labelEn}`
+                                  : (language === 'JP' ? 'マークを設定' : 'Set Mark')
+                              }
+                            >
+                              {effectiveMark ? <MarkIcon markId={effectiveMark} size={13} colorMode={markColorMode} customColors={customMarkColors} monoColor={customMonoColor} /> : <Star size={12} />}
+                            </button>
+
                             {/* 配色カラーラベル設定ボタン */}
                             <button
                               type="button"
@@ -1953,7 +2410,7 @@ export default function NotebookList({
                           </div>
                         ) : (
                           <>
-                            {/* タイトルエリア */}
+                            {/* タイトルエリア（マークがある場合はタイトル前に大きめ表示） */}
                             <div className="mb-3">
                               {nb.isShortcut && (
                                 <span 
@@ -1964,19 +2421,31 @@ export default function NotebookList({
                                   <span>{language === 'JP' ? 'ショートカット' : 'SHORTCUT'}</span>
                                 </span>
                               )}
-                              <a
-                                href={effectiveNb.url}
-                                onClick={(e) => handleOpenLink(e, effectiveNb.url)}
-                                draggable={false}
-                                onDragStart={(e) => e.preventDefault()}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{ fontSize: `${linkFontSize}px` }}
-                                className="font-bold text-text-bright hover:underline line-clamp-2 leading-snug cursor-pointer transition-colors block"
-                                title={effectiveNb.title}
-                              >
-                                {effectiveNb.title}
-                              </a>
+                              <div className="flex items-start gap-2">
+                                {effectiveMark && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => openMarkPicker(e, 'single', nb.id)}
+                                    className="mt-0.5 p-1 bg-base-bg border border-border-light/80 hover:border-text-bright rounded-xs shrink-0 cursor-pointer transition-colors shadow-2xs"
+                                    title={markPreset ? `${language === 'JP' ? 'マーク変更' : 'Change mark'}: ${language === 'JP' ? markPreset.labelJa : markPreset.labelEn}` : undefined}
+                                  >
+                                    <MarkIcon markId={effectiveMark} size={19} colorMode={markColorMode} customColors={customMarkColors} monoColor={customMonoColor} />
+                                  </button>
+                                )}
+                                <a
+                                  href={effectiveNb.url}
+                                  onClick={(e) => handleOpenLink(e, effectiveNb.url)}
+                                  draggable={false}
+                                  onDragStart={(e) => e.preventDefault()}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ fontSize: `${linkFontSize}px` }}
+                                  className="font-bold text-text-bright hover:underline line-clamp-2 leading-snug cursor-pointer transition-colors block flex-1 min-w-0"
+                                  title={effectiveNb.title}
+                                >
+                                  {effectiveNb.title}
+                                </a>
+                              </div>
                             </div>
 
                             {/* 詳細メタ情報（URL & 所属フォルダ） */}
@@ -2000,7 +2469,7 @@ export default function NotebookList({
                       {/* フッター行: カラーラベル + 日付 + OPEN → ボタン */}
                       <div className="pt-2.5 border-t border-border-main/50 flex items-center justify-between text-[10px] font-mono">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          {showColors && preset && (
+                          {showColors && showCardColors && preset && (
                             <span 
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[8.5px] font-mono font-bold rounded-xs border shadow-2xs shrink-0 truncate max-w-[100px]"
                               style={{ backgroundColor: preset.bgStyle, color: preset.color, borderColor: preset.borderStyle }}
@@ -2010,7 +2479,9 @@ export default function NotebookList({
                               <span className="truncate">{preset.name}</span>
                             </span>
                           )}
-                          <span className="text-text-dim text-[9px] shrink-0">{formatDate(nb.createdAt)}</span>
+                          <span className="text-text-dim text-[9px] shrink-0" title={formatFullDateTime(nb.createdAt)}>
+                            {formatDateTime(nb.createdAt)}
+                          </span>
                         </div>
 
                         {/* OPEN → ボタン */}
@@ -2047,6 +2518,309 @@ export default function NotebookList({
             </div>
           )}
         </div>
+
+      {/* マーク選択 ＆ 色カスタマイズ ポップオーバー */}
+      {markPickerState && (() => {
+        const singleTarget = markPickerState.mode === 'single' && markPickerState.targetId
+          ? (allNotebooksMap.get(markPickerState.targetId) || notebooks.find(n => n.id === markPickerState.targetId))
+          : undefined;
+        const singleResolved = (singleTarget?.isShortcut && singleTarget?.targetId)
+          ? (allNotebooksMap.get(singleTarget.targetId) || singleTarget)
+          : singleTarget;
+        const currentSingleMark = singleTarget?.mark || singleResolved?.mark;
+        const isBulkEmpty = markPickerState.mode === 'bulk' && selectedIds.size === 0;
+        const activeEditingPreset = getMarkPresetById(editingColorMarkId) || MARK_PRESETS[0];
+        const activeEditingColor = resolveMarkColor(activeEditingPreset.id, 'preset', customMarkColors);
+        const activeThemeLabel =
+          theme === 'dark' ? 'NAVY' :
+          theme === 'black' ? 'BLACK' :
+          theme === 'paper' ? 'PAPER' :
+          theme === 'pink' ? 'PINK' :
+          theme === 'light' ? 'LIGHT' :
+          theme === 'gray' ? 'GRAY' :
+          theme === 'red' ? 'RED' : String(theme).toUpperCase();
+        const isLightSurfaceTheme = theme === 'light' || theme === 'paper' || theme === 'gray';
+
+        return (
+          <div
+            ref={markPopoverRef}
+            style={{ top: `${markPickerState.top}px`, left: `${markPickerState.left}px` }}
+            className="fixed z-[100] w-[248px] max-h-[calc(100vh-16px)] overflow-y-auto bg-panel-bg border-2 border-border-light shadow-2xl rounded-xs p-2.5 font-mono select-none animate-in fade-in duration-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border-main pb-1.5 mb-2 gap-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] font-bold text-text-bright truncate">
+                  {isEditingMarkColors
+                    ? (language === 'JP' ? 'マーク色を変更' : 'Mark Colors')
+                    : (language === 'JP' ? 'マークを選択' : 'Select Mark')}
+                </span>
+                {!isEditingMarkColors && markPickerState.mode === 'bulk' && selectedIds.size > 0 && (
+                  <span className="text-[9px] px-1.5 py-0.2 bg-border-light text-white font-bold rounded-2xs shrink-0">
+                    {language === 'JP' ? `${selectedIds.size}件` : `${selectedIds.size}`}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {onSetMarkColorMode && (
+                  <button
+                    type="button"
+                    onClick={() => onSetMarkColorMode(markColorMode === 'theme' ? 'preset' : 'theme')}
+                    className={`px-1.5 py-0.5 border text-[8.5px] font-bold rounded-2xs cursor-pointer transition-colors ${
+                      markColorMode === 'theme'
+                        ? 'bg-border-light text-white border-border-light'
+                        : 'bg-base-bg border-border-main text-text-dim hover:text-text-bright'
+                    }`}
+                    title={language === 'JP' ? 'テーマ連動単色（Light=黒 / Black=白）と個別カラーを切替' : 'Toggle theme monochrome / custom color'}
+                  >
+                    {markColorMode === 'theme'
+                      ? (language === 'JP' ? '単色' : 'MONO')
+                      : (language === 'JP' ? '個別' : 'COLOR')}
+                  </button>
+                )}
+                {onUpdateMarkColor && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingMarkColors(prev => !prev)}
+                    className={`p-1 border rounded-2xs cursor-pointer transition-colors ${
+                      isEditingMarkColors
+                        ? 'bg-border-light text-white border-border-light'
+                        : 'bg-base-bg border-border-main text-text-dim hover:text-text-bright'
+                    }`}
+                    title={language === 'JP' ? '各マークの色をカスタマイズ' : 'Edit mark colors'}
+                  >
+                    <Palette size={10} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMarkPickerState(null)}
+                  className="text-text-dim hover:text-text-bright p-0.5 cursor-pointer"
+                  title={t.closeForm}
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            </div>
+
+            {!isEditingMarkColors && isBulkEmpty && (
+              <div className="mb-2 px-2 py-1.5 bg-base-bg border border-border-main text-[9px] text-text-dim leading-snug">
+                {language === 'JP'
+                  ? '※一覧でチェック選択してから選ぶか、各タイトル横のアイコンをクリックしてください。'
+                  : 'Select items first, or click the icon next to any title.'}
+              </div>
+            )}
+
+            {isEditingMarkColors && (
+              <div className="mb-2 px-2 py-1 bg-base-bg border border-border-main text-[9px] text-text-dim leading-snug">
+                {markColorMode === 'theme'
+                  ? (language === 'JP'
+                      ? `単色モード（${activeThemeLabel}）：このテーマ専用の12マーク統一色を保存します`
+                      : `Mono (${activeThemeLabel}): saved separately per theme for all 12 marks`)
+                  : (language === 'JP'
+                      ? '色を変更したいマークを下の12個から選択してください：'
+                      : 'Click a mark below to change its individual color:')}
+              </div>
+            )}
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {MARK_PRESETS.map(m => {
+                const isSelectedMark = isEditingMarkColors
+                  ? (markColorMode === 'preset' && editingColorMarkId === m.id)
+                  : (markPickerState.mode === 'single' && currentSingleMark === m.id);
+                const disabledBtn = !isEditingMarkColors && isBulkEmpty;
+
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={disabledBtn}
+                    onClick={() => {
+                      if (isEditingMarkColors) {
+                        if (markColorMode === 'preset') {
+                          setEditingColorMarkId(m.id);
+                        }
+                      } else {
+                        handleApplyMark(m.id);
+                      }
+                    }}
+                    className={`h-10 flex items-center justify-center border rounded-xs transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      isSelectedMark
+                        ? 'bg-base-bg border-text-bright ring-2 ring-border-light shadow-xs'
+                        : 'bg-base-bg border-border-main hover:border-border-light hover:bg-border-main/20'
+                    }`}
+                    title={language === 'JP' ? m.labelJa : m.labelEn}
+                  >
+                    <MarkIcon
+                      markId={m.id}
+                      size={20}
+                      colorMode={markColorMode}
+                      customColors={customMarkColors}
+                      monoColor={customMonoColor}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            {isEditingMarkColors && (onUpdateMarkColor || onUpdateMonoColor) ? (
+              markColorMode === 'theme' ? (
+                <div className="mt-2.5 pt-2 border-t border-border-main flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-[9.5px]">
+                    <div className="flex items-center gap-1.5 font-bold text-text-bright min-w-0">
+                      <span
+                        className="w-3.5 h-3.5 rounded-2xs border border-border-light shrink-0"
+                        style={{ backgroundColor: customMonoColor || 'var(--theme-text-bright)' }}
+                      />
+                      <span className="truncate">
+                        {language === 'JP' ? `統一色 (${activeThemeLabel})` : `Mono (${activeThemeLabel})`}
+                      </span>
+                      <span className="text-[8.5px] text-text-dim font-normal shrink-0">
+                        {customMonoColor ? customMonoColor : (language === 'JP' ? 'テーマ自動' : 'AUTO')}
+                      </span>
+                    </div>
+                    {onUpdateMonoColor && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateMonoColor(null)}
+                        className={`text-[8.5px] px-1.5 py-0.5 border rounded-2xs cursor-pointer shrink-0 ${
+                          !customMonoColor
+                            ? 'bg-border-light text-white border-border-light font-bold'
+                            : 'bg-base-bg border-border-main text-text-dim hover:text-text-bright'
+                        }`}
+                        title={
+                          language === 'JP'
+                            ? `このテーマ（${activeThemeLabel}）の色をテーマ自動（Lightは黒・Blackは白など）に戻す`
+                            : `Reset ${activeThemeLabel} theme to auto color`
+                        }
+                      >
+                        {language === 'JP' ? 'テーマ自動' : 'THEME AUTO'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {MARK_COLOR_SWATCHES.map(hex => {
+                      const isActiveHex = customMonoColor?.toLowerCase() === hex.toLowerCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => onUpdateMonoColor?.(hex)}
+                          style={{ backgroundColor: hex }}
+                          className={`w-6 h-6 rounded-2xs border cursor-pointer transition-transform hover:scale-110 ${
+                            isActiveHex
+                              ? 'ring-2 ring-text-bright border-panel-bg'
+                              : 'border-border-light/60'
+                          }`}
+                          title={hex}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <label className="flex items-center gap-1.5 text-[9px] text-text-dim cursor-pointer">
+                      <span>{language === 'JP' ? '自由配色:' : 'Custom:'}</span>
+                      <input
+                        type="color"
+                        value={
+                          customMonoColor && customMonoColor.startsWith('#')
+                            ? customMonoColor
+                            : (isLightSurfaceTheme ? '#000000' : '#ffffff')
+                        }
+                        onChange={(e) => onUpdateMonoColor?.(e.target.value)}
+                        className="w-7 h-5 p-0 border border-border-main bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingMarkColors(false)}
+                      className="px-2.5 py-1 bg-border-light text-white font-bold text-[9px] rounded-xs cursor-pointer hover:opacity-90"
+                    >
+                      {language === 'JP' ? '選択に戻る' : 'DONE'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-2.5 pt-2 border-t border-border-main flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-[9.5px]">
+                    <div className="flex items-center gap-1.5 font-bold text-text-bright">
+                      <MarkIcon
+                        markId={activeEditingPreset.id}
+                        size={14}
+                        colorMode="preset"
+                        customColors={customMarkColors}
+                      />
+                      <span>{language === 'JP' ? activeEditingPreset.labelJa : activeEditingPreset.labelEn}</span>
+                      <span className="text-[8.5px] text-text-dim font-normal">{activeEditingColor}</span>
+                    </div>
+                    {onResetMarkColors && (
+                      <button
+                        type="button"
+                        onClick={() => onResetMarkColors()}
+                        className="text-[8.5px] px-1.5 py-0.5 border border-border-main bg-base-bg text-text-dim hover:text-text-bright rounded-2xs cursor-pointer"
+                        title={language === 'JP' ? '全マークの色を初期値に戻す' : 'Reset all mark colors'}
+                      >
+                        {language === 'JP' ? '初期色へ' : 'RESET'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {MARK_COLOR_SWATCHES.map(hex => {
+                      const isActiveHex = activeEditingColor.toLowerCase() === hex.toLowerCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => onUpdateMarkColor?.(activeEditingPreset.id, hex)}
+                          style={{ backgroundColor: hex }}
+                          className={`w-6 h-6 rounded-2xs border cursor-pointer transition-transform hover:scale-110 ${
+                            isActiveHex
+                              ? 'ring-2 ring-text-bright border-panel-bg'
+                              : 'border-border-light/60'
+                          }`}
+                          title={hex}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <label className="flex items-center gap-1.5 text-[9px] text-text-dim cursor-pointer">
+                      <span>{language === 'JP' ? '自由配色:' : 'Custom:'}</span>
+                      <input
+                        type="color"
+                        value={activeEditingColor.startsWith('#') ? activeEditingColor : '#ef4444'}
+                        onChange={(e) => onUpdateMarkColor?.(activeEditingPreset.id, e.target.value)}
+                        className="w-7 h-5 p-0 border border-border-main bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingMarkColors(false)}
+                      className="px-2.5 py-1 bg-border-light text-white font-bold text-[9px] rounded-xs cursor-pointer hover:opacity-90"
+                    >
+                      {language === 'JP' ? '選択に戻る' : 'DONE'}
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : (
+              <button
+                type="button"
+                disabled={isBulkEmpty}
+                onClick={() => handleApplyMark(undefined)}
+                className="mt-2.5 w-full py-1.5 flex items-center justify-center gap-1.5 border border-red-500/45 bg-red-500/10 hover:bg-red-500/20 text-red-500 font-bold text-[10.5px] rounded-xs cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <X size={12} />
+                <span>{language === 'JP' ? 'マークを解除' : 'Clear Mark'}</span>
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {shortcutTargetNb && onCreateShortcut && (
         <CreateShortcutModal
