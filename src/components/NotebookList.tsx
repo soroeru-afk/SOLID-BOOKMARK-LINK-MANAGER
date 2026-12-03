@@ -1114,15 +1114,15 @@ export default function NotebookList({
                   <span>{isAddFormOpen ? t.closeForm : t.addBookmark}</span>
                 </button>
 
-                {/* モード別コントロール領域（厳密な固定幅 w-[266px] を確保し、カード/リスト切替時に「ブックマーク追加」ボタンの位置がブレないよう固定） */}
-                <div className="w-[266px] flex items-center justify-end gap-1.5 shrink-0">
+                {/* モード別コントロール領域（カード/リスト切替時に「ブックマーク追加」ボタンの位置がブレず、余白が空いて離れ小島にならない幅に調整） */}
+                <div className="w-[206px] flex items-center justify-end gap-1.5 shrink-0">
                   {viewMode === 'list' && (
                     <>
                       {/* リスト列幅リセット */}
                       <button
                         type="button"
                         onClick={handleResetWidths}
-                        className="h-6 px-2 flex items-center gap-1 border border-border-main bg-base-bg text-text-dim hover:text-text-bright hover:border-border-light transition-colors text-[9px] font-mono font-bold cursor-pointer shrink-0"
+                        className="h-6 px-2.5 flex items-center gap-1 border border-border-main bg-base-bg text-text-dim hover:text-text-bright hover:border-border-light transition-colors text-[9px] font-mono font-bold cursor-pointer shrink-0"
                         title={language === 'JP' ? '列の幅を初期状態に戻す' : 'Reset column widths to default'}
                       >
                         <RotateCcw size={10} className="shrink-0" />
@@ -1167,9 +1167,9 @@ export default function NotebookList({
                           step={10}
                           value={cardSize}
                           onChange={(e) => setCardSize(Number(e.target.value))}
-                          className="solid-slider flex-1 min-w-[48px]"
+                          className="solid-slider flex-1 min-w-[40px]"
                         />
-                        <span className="font-mono font-bold text-text-bright text-[9px] w-[32px] text-right shrink-0">
+                        <span className="font-mono font-bold text-text-bright text-[9px] w-[30px] text-right shrink-0">
                           {cardSize}PX
                         </span>
                       </div>
@@ -1179,7 +1179,7 @@ export default function NotebookList({
                         <button
                           type="button"
                           onClick={onToggleShowCardColors}
-                          className={`w-[100px] h-6 flex items-center justify-center gap-1 border transition-colors text-[9px] font-mono font-bold cursor-pointer shrink-0 select-none ${
+                          className={`w-[92px] h-6 flex items-center justify-center gap-1 border transition-colors text-[9px] font-mono font-bold cursor-pointer shrink-0 select-none ${
                             (showColors && showCardColors)
                               ? 'border-border-light bg-accent-bg text-accent-text'
                               : 'border-border-main bg-base-bg text-text-dim hover:text-text-bright'
