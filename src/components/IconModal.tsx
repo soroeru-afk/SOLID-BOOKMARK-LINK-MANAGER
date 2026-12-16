@@ -34,19 +34,19 @@ export default function IconModal({ isOpen, onClose, language }: Props) {
           <div className="bg-base-bg border border-border-main p-3.5 space-y-3">
             <div className="flex items-center gap-3">
               <img
-                src="/01_2026_LINK_MANAGER_icon.png"
-                alt="2026 LINK MANAGER ICON"
+                src="./pwa-192x192.png"
+                alt="SOLID BOOKMARK LINK MANAGER ICON"
                 className="w-14 h-14 object-contain border border-border-light bg-black p-1 shadow-md shrink-0"
               />
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-text-bright font-mono text-[11px]">
                   <Check size={14} className="text-emerald-400 shrink-0" />
-                  <span>2026 LINK MANAGER</span>
+                  <span>SOLID BOOKMARK LINK MANAGER</span>
                 </div>
                 <p className="text-[10px] text-text-dim">
                   {isJP
-                    ? '2026年最新デザイン（地球・ネットワーク連動型リンクマネージャーアイコン）'
-                    : '2026 Design Network Link Manager Icon'}
+                    ? 'SOLIDシリーズ共通・白抜きモノトーン（ブックマーク＆リンクアイコン）'
+                    : 'SOLID Series Monochrome Bookmark & Link Icon'}
                 </p>
                 <div className="inline-block bg-emerald-950/80 text-emerald-300 border border-emerald-600/50 px-2 py-0.5 text-[9px] font-mono font-bold">
                   {isJP ? '🟢 アプリ標準適用中' : '🟢 APPLIED TO APP'}
