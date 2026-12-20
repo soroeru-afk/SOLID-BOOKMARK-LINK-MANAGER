@@ -26,6 +26,13 @@ import {
   saveCustomMonoColorsByTheme,
 } from './utils/markPresets';
 import { ImportComparisonModal, ComparisonItem } from './components/ImportComparisonModal';
+import {
+  clearStockExportDirHandle,
+  getSavedStockExportDirHandle,
+  isDirectoryPickerSupported,
+  pickStockExportDirectory,
+  writeJsonFileToDirectory,
+} from './utils/folderExport';
 
 export type Theme = 'black' | 'red' | 'dark' | 'light' | 'gray' | 'paper' | 'pink';
 export type FontFamily = 'meiryo' | 'noto' | 'mono' | 'yugothic' | 'biz';
@@ -140,6 +147,21 @@ export default function App() {
     incomingNotebooks: Notebook[];
     initialScope?: 'stock' | 'all';
   } | null>(null);
+
+  // ストックリストの保存先フォルダハンドル（IndexedDBで永続化）
+  const [stockExportDirHandle, setStockExportDirHandle] = useState<FileSystemDirectoryHandle | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    getSavedStockExportDirHandle().then(handle => {
+      if (mounted && handle) {
+        setStockExportDirHandle(handle);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // メイン画面の表示モード (ブックマーク一覧 'bookmarks' / フォルダー管理 'folders')
   const [mainView, setMainView] = useState<'bookmarks' | 'folders'>('bookmarks');
@@ -899,10 +921,55 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const downloadStockJsonFallback = (fileName: string, jsonString: string) => {
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  /**
+   * ストックリストの保存先フォルダを指定・変更する
+   */
+  const handleSelectStockExportDir = async () => {
+    const result = await pickStockExportDirectory();
+    if (result.status === 'picked') {
+      setStockExportDirHandle(result.handle);
+      setNotification(
+        language === 'JP'
+          ? `保存先フォルダを「${result.handle.name}」に設定しました（次回から「保存」で直接保存されます）`
+          : `EXPORT FOLDER SET: "${result.handle.name}"`
+      );
+    } else if (result.status === 'security_error' || result.status === 'unsupported') {
+      setNotification(
+        language === 'JP'
+          ? 'フォルダ指定保存は、別タブまたはPWA版（Chrome / Edge）で開いた状態でご利用いただけます'
+          : 'FOLDER PICKER REQUIRES STANDALONE TAB OR PWA (CHROME / EDGE)'
+      );
+    }
+  };
+
+  /**
+   * ストックリストの保存先フォルダ指定を解除する
+   */
+  const handleClearStockExportDir = async () => {
+    await clearStockExportDirHandle();
+    setStockExportDirHandle(null);
+    setNotification(
+      language === 'JP'
+        ? 'ストックリストの保存先フォルダ指定を解除しました'
+        : 'CLEARED EXPORT FOLDER'
+    );
+  };
+
   /**
    * カオルさまご指定: ストックリスト専用の個別バックアップ (JSON)
+   * 保存先フォルダが指定されていれば直接そのフォルダに保存し、未指定時は初回フォルダ選択（対応環境）または標準ダウンロードを行う
    */
-  const handleExportStockJson = () => {
+  const handleExportStockJson = async () => {
     const stockCats = categories.filter(c => stockCategoryIds.has(c.id));
     const data = {
       isStockListExport: true,
@@ -910,13 +977,62 @@ export default function App() {
       categories: stockCats,
       notebooks: stockNotebooks
     };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stocklist_backup_${new Date().getTime()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const jsonString = JSON.stringify(data, null, 2);
+    const fileName = `stocklist_backup_${new Date().getTime()}.json`;
+
+    let targetHandle = stockExportDirHandle;
+
+    if (!targetHandle && isDirectoryPickerSupported()) {
+      const pickResult = await pickStockExportDirectory();
+      if (pickResult.status === 'picked') {
+        targetHandle = pickResult.handle;
+        setStockExportDirHandle(targetHandle);
+      } else if (pickResult.status === 'cancelled') {
+        return;
+      } else if (pickResult.status === 'security_error' || pickResult.status === 'unsupported') {
+        downloadStockJsonFallback(fileName, jsonString);
+        setNotification(
+          language === 'JP'
+            ? `★ ストックリスト（${stockNotebooks.length}件）をダウンロード保存しました（フォルダ固定は別タブ / PWA版で有効）`
+            : `EXPORTED STOCK LIST (${stockNotebooks.length})`
+        );
+        return;
+      }
+    }
+
+    if (targetHandle) {
+      const writeResult = await writeJsonFileToDirectory(targetHandle, fileName, jsonString);
+      if (writeResult.status === 'written') {
+        setNotification(
+          language === 'JP'
+            ? `★ ストックリスト（${stockNotebooks.length}件）を「${targetHandle.name}」へ保存しました`
+            : `SAVED STOCK LIST TO "${targetHandle.name}"`
+        );
+        return;
+      }
+
+      if (writeResult.status === 'not_found') {
+        await clearStockExportDirHandle();
+        setStockExportDirHandle(null);
+        setNotification(
+          language === 'JP'
+            ? '指定されていた保存先フォルダが見つかりませんでした。再度フォルダを指定してください'
+            : 'SAVED FOLDER NOT FOUND. PLEASE SELECT AGAIN'
+        );
+        return;
+      }
+
+      if (writeResult.status === 'permission_denied') {
+        setNotification(
+          language === 'JP'
+            ? '保存先フォルダへの書き込み権限が許可されませんでした'
+            : 'FOLDER WRITE PERMISSION DENIED'
+        );
+        return;
+      }
+    }
+
+    downloadStockJsonFallback(fileName, jsonString);
     setNotification(
       language === 'JP' ? `★ ストックリスト（${stockNotebooks.length}件）をエクスポートしました` : 'EXPORTED STOCK LIST'
     );
@@ -1333,6 +1449,9 @@ export default function App() {
         onReorderStockCategories={handleReorderStockCategories}
         onOpenStockImport={handleOpenStockImport}
         onExportStockJson={handleExportStockJson}
+        stockExportDirName={stockExportDirHandle?.name || null}
+        onSelectStockExportDir={handleSelectStockExportDir}
+        onClearStockExportDir={handleClearStockExportDir}
         language={language}
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}

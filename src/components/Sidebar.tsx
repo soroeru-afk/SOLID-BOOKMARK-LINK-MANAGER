@@ -22,6 +22,9 @@ interface Props {
   onReorderStockCategories?: (sourceId: string, targetId: string) => void;
   onOpenStockImport?: () => void;
   onExportStockJson?: () => void;
+  stockExportDirName?: string | null;
+  onSelectStockExportDir?: () => void;
+  onClearStockExportDir?: () => void;
   language: Language;
   onExportJson: () => void;
   onImportJson: (content: string) => void;
@@ -65,6 +68,9 @@ export default function Sidebar({
   onReorderStockCategories,
   onOpenStockImport,
   onExportStockJson,
+  stockExportDirName = null,
+  onSelectStockExportDir,
+  onClearStockExportDir,
   language, 
   onExportJson, 
   onImportJson, 
@@ -960,11 +966,11 @@ export default function Sidebar({
         {sidebarSection === 'stock' && (
           <div className="flex flex-col flex-1 min-h-0 mt-1 gap-1.5">
             {/* ストックリスト操作ツールバー */}
-            <div className="flex items-center justify-between px-1.5 py-1 bg-base-bg/80 border border-border-main rounded-xs text-[9px] font-mono shrink-0">
-              <span className="text-text-dim flex items-center gap-1 font-bold">
-                <span>{language === 'JP' ? 'Google Keep風カテゴリー' : 'Keep-style tags'}</span>
+            <div className="flex items-center justify-between gap-1 px-1.5 py-1 bg-base-bg/80 border border-border-main rounded-xs text-[9px] font-mono shrink-0">
+              <span className="text-text-dim flex items-center gap-1 font-bold min-w-0 truncate">
+                <span className="truncate">{language === 'JP' ? 'Google Keep風カテゴリー' : 'Keep-style tags'}</span>
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {onOpenStockImport && (
                   <button
                     type="button"
@@ -976,14 +982,50 @@ export default function Sidebar({
                   </button>
                 )}
                 {onExportStockJson && (
-                  <button
-                    type="button"
-                    onClick={onExportStockJson}
-                    className="px-1.5 py-0.5 bg-panel-bg border border-border-main text-text-bright hover:bg-accent-bg hover:border-accent-bg hover:text-white font-bold rounded-2xs cursor-pointer transition-colors shadow-2xs"
-                    title={language === 'JP' ? 'ストックリストのみバックアップ (JSON)' : 'Export Stock List'}
-                  >
-                    {language === 'JP' ? '保存' : 'EXP'}
-                  </button>
+                  <div className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={onExportStockJson}
+                      className={`px-1.5 py-0.5 bg-panel-bg border text-text-bright hover:bg-accent-bg hover:border-accent-bg hover:text-white font-bold cursor-pointer transition-colors shadow-2xs ${
+                        onSelectStockExportDir ? 'rounded-l-2xs' : 'rounded-2xs'
+                      } ${
+                        stockExportDirName ? 'border-accent-text/60' : 'border-border-main'
+                      }`}
+                      title={
+                        stockExportDirName
+                          ? (language === 'JP'
+                              ? `「${stockExportDirName}」へ直接保存 (JSON)`
+                              : `Save directly to "${stockExportDirName}" (JSON)`)
+                          : (language === 'JP'
+                              ? 'ストックリストを保存 (初回に保存先フォルダを指定)'
+                              : 'Export Stock List (Pick folder on first save)')
+                      }
+                    >
+                      {language === 'JP' ? '保存' : 'EXP'}
+                    </button>
+                    {onSelectStockExportDir && (
+                      <button
+                        type="button"
+                        onClick={onSelectStockExportDir}
+                        className={`px-1 py-0.5 bg-panel-bg border border-l-0 hover:bg-accent-bg hover:border-accent-bg hover:text-white rounded-r-2xs cursor-pointer transition-colors shadow-2xs flex items-center justify-center ${
+                          stockExportDirName
+                            ? 'border-accent-text/60 text-accent-text'
+                            : 'border-border-main text-text-dim'
+                        }`}
+                        title={
+                          stockExportDirName
+                            ? (language === 'JP'
+                                ? `保存先フォルダを変更 (現在: ${stockExportDirName})`
+                                : `Change export folder (Current: ${stockExportDirName})`)
+                            : (language === 'JP'
+                                ? '保存先フォルダを指定'
+                                : 'Select export folder')
+                        }
+                      >
+                        <FolderOpen size={10} />
+                      </button>
+                    )}
+                  </div>
                 )}
                 {/* カオルさまご指定: カテゴリ追加のキャンセル・引っ込ませる切り替えボタン */}
                 <button
@@ -1476,6 +1518,40 @@ export default function Sidebar({
                     <FileCode size={11} className="shrink-0 text-accent-text" /> 
                     <span className="truncate">{language === 'JP' ? 'ストックリストのみバックアップ (JSON)' : 'Export Stock List Only'}</span>
                   </button>
+                )}
+
+                {onSelectStockExportDir && (
+                  <div className="flex items-center justify-between gap-1.5 px-2 py-1 bg-base-bg border border-border-main text-[8.5px] font-mono">
+                    <div className="flex items-center gap-1 min-w-0 text-text-dim">
+                      <FolderOpen size={10} className={stockExportDirName ? 'text-accent-text shrink-0' : 'shrink-0'} />
+                      <span className="truncate">
+                        {stockExportDirName
+                          ? (language === 'JP' ? `保存先: ${stockExportDirName}` : `Dir: ${stockExportDirName}`)
+                          : (language === 'JP' ? '保存先: 未指定' : 'Dir: Not set')}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={onSelectStockExportDir}
+                        className="px-1.5 py-0.5 border border-border-main bg-panel-bg text-text-bright hover:border-border-light cursor-pointer"
+                      >
+                        {stockExportDirName
+                          ? (language === 'JP' ? '変更' : 'CHG')
+                          : (language === 'JP' ? '指定' : 'SET')}
+                      </button>
+                      {stockExportDirName && onClearStockExportDir && (
+                        <button
+                          type="button"
+                          onClick={onClearStockExportDir}
+                          className="px-1.5 py-0.5 border border-border-main bg-panel-bg text-text-dim hover:text-text-bright hover:border-border-light cursor-pointer"
+                          title={language === 'JP' ? '保存先フォルダ指定を解除' : 'Clear folder'}
+                        >
+                          {language === 'JP' ? '解除' : 'CLR'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {onOpenBookmarklet && (
