@@ -45,8 +45,8 @@ export default function IconModal({ isOpen, onClose, language }: Props) {
                 </div>
                 <p className="text-[10px] text-text-dim">
                   {isJP
-                    ? 'SOLIDシリーズ共通・白抜きモノトーン（ブックマーク＆リンクアイコン）'
-                    : 'SOLID Series Monochrome Bookmark & Link Icon'}
+                    ? 'SOLIDシリーズ共通・白抜きモノトーン（極限シンプル・リンクシンボル）'
+                    : 'SOLID Series Monochrome Minimalist Link Symbol'}
                 </p>
                 <div className="inline-block bg-emerald-950/80 text-emerald-300 border border-emerald-600/50 px-2 py-0.5 text-[9px] font-mono font-bold">
                   {isJP ? '🟢 アプリ標準適用中' : '🟢 APPLIED TO APP'}
@@ -66,8 +66,13 @@ export default function IconModal({ isOpen, onClose, language }: Props) {
               <li>{isJP ? '「参照(B)...」をクリックし、以下の専用保管庫フォルダ内の .ico ファイルを選択' : 'Click "Browse..." and select .ico from the vault folder'}</li>
             </ol>
 
-            <div className="mt-2 bg-black/60 p-2 border border-border-main font-mono text-[10px] text-text-bright break-all select-all">
-              C:\Users\soroe\A-App\SOLID-BOOKMARK-LINK-MANAGER\専用アイコン保管庫\01_2026_LINK_MANAGER_icon.ico
+            <div className="mt-2 bg-black/60 p-2 border border-border-main font-mono text-[10px] text-text-bright break-all space-y-1">
+              <div className="select-all">C:\Users\soroe\A-App\SOLID-BOOKMARK-LINK-MANAGER\専用アイコン保管庫\01_2026_LINK_MANAGER_icon.ico</div>
+              <div className="text-[9px] text-text-dim">
+                {isJP
+                  ? '※ 案B（しおり×リンク）予備: 02_案B_しおりリンク_icon.ico'
+                  : '* Option B (Bookmark & Link) backup: 02_案B_しおりリンク_icon.ico'}
+              </div>
             </div>
           </div>
         </div>
