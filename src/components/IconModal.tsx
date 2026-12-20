@@ -70,8 +70,8 @@ export default function IconModal({ isOpen, onClose, language }: Props) {
               <div className="select-all">C:\Users\soroe\A-App\SOLID-BOOKMARK-LINK-MANAGER\専用アイコン保管庫\01_2026_LINK_MANAGER_icon.ico</div>
               <div className="text-[9px] text-text-dim">
                 {isJP
-                  ? '※ 案B（しおり×リンク）予備: 02_案B_しおりリンク_icon.ico'
-                  : '* Option B (Bookmark & Link) backup: 02_案B_しおりリンク_icon.ico'}
+                  ? '※ 案B（02_案B_しおりリンク_icon.ico）をはじめ全候補（02〜06）も同フォルダに保管'
+                  : '* All alternative icon candidates (02-06, incl. Option B) are also stored in the same folder'}
               </div>
             </div>
           </div>
