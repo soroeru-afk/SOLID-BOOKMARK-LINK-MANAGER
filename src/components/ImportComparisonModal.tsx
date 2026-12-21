@@ -44,6 +44,7 @@ interface Props {
   onConfirmImport: (selectedItems: ComparisonItem[], newCategories: Category[]) => void;
   onClose: () => void;
   initialScope?: 'stock' | 'all';
+  isStockListExport?: boolean;
   stockCategoryId?: string;
   stockCategoryIds?: Set<string>;
 }
@@ -58,6 +59,7 @@ export function ImportComparisonModal({
   onConfirmImport,
   onClose,
   initialScope = 'stock',
+  isStockListExport = false,
   stockCategoryId,
   stockCategoryIds
 }: Props) {
@@ -71,17 +73,25 @@ export function ImportComparisonModal({
     }
   }, [isOpen, initialScope]);
 
-  // カオルさまご指定: インポートデータ内のストックリスト関連カテゴリIDを特定
+  // カオルさまご指定: インポートデータ内のストックリスト関連カテゴリIDをすべて特定
+  // (空の stock_root と実体のある「ストックリスト」が併存する場合でも漏れなく収集)
   const incomingStockCategoryIds = useMemo(() => {
     if (!isOpen) return new Set<string>();
-    const stockCat = incomingCategories.find(c => 
-      c.id === 'stock_root' || 
-      c.name.includes('ストックリスト') || 
-      c.name.toLowerCase().includes('stock list') ||
-      (c.path && c.path.includes('ストックリスト'))
-    );
-    if (!stockCat) return new Set<string>();
-    const ids = new Set<string>([stockCat.id]);
+    const ids = new Set<string>();
+    for (const c of incomingCategories) {
+      const nameLower = (c.name || '').toLowerCase();
+      const pathLower = (c.path || '').toLowerCase();
+      if (
+        c.id === 'stock_root' ||
+        (c.name && c.name.includes('ストックリスト')) ||
+        nameLower.includes('stock list') ||
+        (c.path && c.path.includes('ストックリスト')) ||
+        pathLower.includes('stock list')
+      ) {
+        ids.add(c.id);
+      }
+    }
+    if (ids.size === 0) return ids;
     let added = true;
     while (added) {
       added = false;
@@ -95,30 +105,64 @@ export function ImportComparisonModal({
     return ids;
   }, [isOpen, incomingCategories]);
 
+  // 既存データ側のストックリスト関連カテゴリID（念のためパス一致も含めて補完）
+  const effectiveExistingStockCategoryIds = useMemo(() => {
+    const ids = new Set<string>(stockCategoryIds || []);
+    for (const c of existingCategories) {
+      const nameLower = (c.name || '').toLowerCase();
+      const pathLower = (c.path || '').toLowerCase();
+      if (
+        c.id === 'stock_root' ||
+        (c.name && c.name.includes('ストックリスト')) ||
+        nameLower.includes('stock list') ||
+        (c.path && c.path.includes('ストックリスト')) ||
+        pathLower.includes('stock list')
+      ) {
+        ids.add(c.id);
+      }
+    }
+    if (ids.size === 0) return ids;
+    let added = true;
+    while (added) {
+      added = false;
+      for (const c of existingCategories) {
+        if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
+          ids.add(c.id);
+          added = true;
+        }
+      }
+    }
+    return ids;
+  }, [stockCategoryIds, existingCategories]);
+
   // カオルさまご指定: スコープに応じたインポート対象ブックマークの絞り込み（ストックリスト選択時はストックのみを対象！）
   const scopedIncomingNotebooks = useMemo(() => {
     if (comparisonScope === 'stock') {
-      // 1. ファイル内にストックリスト関連カテゴリが存在する場合 -> その配下のアイテムのみ
+      // 1. ストックリスト専用エクスポートファイルの場合は全件を対象
+      if (isStockListExport) {
+        return incomingNotebooks;
+      }
+      // 2. ファイル内にストックリスト関連カテゴリが存在する場合 -> その配下のアイテムのみ
       if (incomingStockCategoryIds.size > 0) {
         return incomingNotebooks.filter(nb => nb.categoryId && incomingStockCategoryIds.has(nb.categoryId));
       }
-      // 2. もしインポートファイル自体が小さなストックリストJSON（例: 個別エクスポートで100件以下）の場合
+      // 3. もしインポートファイル自体が小さなストックリストJSON（例: 個別エクスポートで100件以下）の場合
       if (incomingNotebooks.length <= 100 && incomingCategories.length <= 5) {
         return incomingNotebooks;
       }
-      // 3. 全体バックアップ（6000件超など）からストックリストを抽出する場合、ストックリスト配下がないなら0件
+      // 4. 全体バックアップ（6000件超など）からストックリストを抽出する場合、ストックリスト配下がないなら0件
       return [];
     }
     return incomingNotebooks;
-  }, [comparisonScope, incomingNotebooks, incomingStockCategoryIds, incomingCategories]);
+  }, [comparisonScope, isStockListExport, incomingNotebooks, incomingStockCategoryIds, incomingCategories]);
 
   // スコープに応じた既存ブックマークプールの絞り込み
   const scopedExistingNotebooks = useMemo(() => {
-    if (comparisonScope === 'stock' && stockCategoryIds && stockCategoryIds.size > 0) {
-      return existingNotebooks.filter(nb => nb.categoryId && stockCategoryIds.has(nb.categoryId));
+    if (comparisonScope === 'stock' && effectiveExistingStockCategoryIds.size > 0) {
+      return existingNotebooks.filter(nb => nb.categoryId && effectiveExistingStockCategoryIds.has(nb.categoryId));
     }
     return existingNotebooks;
-  }, [comparisonScope, existingNotebooks, stockCategoryIds]);
+  }, [comparisonScope, existingNotebooks, effectiveExistingStockCategoryIds]);
 
   // 新規追加されるフォルダの検出（スコープに応じたフォルダのみ）
   const newFolders = useMemo(() => {
@@ -129,7 +173,9 @@ export function ImportComparisonModal({
     const targetIncomingCats = comparisonScope === 'stock'
       ? (incomingStockCategoryIds.size > 0 
           ? incomingCategories.filter(c => incomingStockCategoryIds.has(c.id) && c.id !== 'stock_root')
-          : (incomingNotebooks.length <= 100 ? incomingCategories : []))
+          : (isStockListExport || incomingNotebooks.length <= 100
+              ? incomingCategories.filter(c => c.id !== 'stock_root')
+              : []))
       : incomingCategories;
 
     return targetIncomingCats.filter(inc => {
@@ -139,7 +185,7 @@ export function ImportComparisonModal({
       if (existingCatPaths.has(path)) return false;
       return true;
     });
-  }, [isOpen, comparisonScope, incomingCategories, incomingStockCategoryIds, incomingNotebooks.length, existingCategories]);
+  }, [isOpen, comparisonScope, isStockListExport, incomingCategories, incomingStockCategoryIds, incomingNotebooks.length, existingCategories]);
 
   // 新規フォルダパネルの展開・折りたたみ
   const [isFolderPanelOpen, setIsFolderPanelOpen] = useState(false);
@@ -314,15 +360,13 @@ export function ImportComparisonModal({
 
   // モーダルオープン時またはアイテム再計算時に初期選択を更新
   React.useEffect(() => {
-    if (comparisonItems.length > 0) {
-      const initial = new Set<string>();
-      for (const item of comparisonItems) {
-        if (item.status === 'new' || item.status === 'update') {
-          initial.add(item.id);
-        }
+    const initial = new Set<string>();
+    for (const item of comparisonItems) {
+      if (item.status === 'new' || item.status === 'update') {
+        initial.add(item.id);
       }
-      setSelectedIds(initial);
     }
+    setSelectedIds(initial);
   }, [comparisonItems]);
 
   // フィルタタブ ('all' | 'update' | 'new' | 'same')
@@ -443,7 +487,20 @@ export function ImportComparisonModal({
   // インポート実行ハンドラー
   const handleConfirm = () => {
     const chosenItems = comparisonItems.filter(item => selectedIds.has(item.id));
-    onConfirmImport(chosenItems, incomingCategories);
+    let categoriesToPass = incomingCategories;
+    if (comparisonScope === 'stock' && incomingStockCategoryIds.size > 0) {
+      const allowedIds = new Set<string>(incomingStockCategoryIds);
+      const incMap = new Map(incomingCategories.map(c => [c.id, c]));
+      for (const item of chosenItems) {
+        let catId = item.incoming.categoryId;
+        while (catId && !allowedIds.has(catId)) {
+          allowedIds.add(catId);
+          catId = incMap.get(catId)?.parentId || '';
+        }
+      }
+      categoriesToPass = incomingCategories.filter(c => allowedIds.has(c.id));
+    }
+    onConfirmImport(chosenItems, categoriesToPass);
     onClose();
   };
 

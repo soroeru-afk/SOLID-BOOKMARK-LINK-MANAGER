@@ -982,14 +982,14 @@ export default function Sidebar({
                   </button>
                 )}
                 {onExportStockJson && (
-                  <div className="flex items-center">
+                  <div className="flex items-stretch">
                     <button
                       type="button"
                       onClick={onExportStockJson}
                       className={`px-1.5 py-0.5 bg-panel-bg border text-text-bright hover:bg-accent-bg hover:border-accent-bg hover:text-white font-bold cursor-pointer transition-colors shadow-2xs ${
                         onSelectStockExportDir ? 'rounded-l-2xs' : 'rounded-2xs'
                       } ${
-                        stockExportDirName ? 'border-accent-text/60' : 'border-border-main'
+                        stockExportDirName ? 'border-border-light' : 'border-border-main'
                       }`}
                       title={
                         stockExportDirName
@@ -1007,10 +1007,10 @@ export default function Sidebar({
                       <button
                         type="button"
                         onClick={onSelectStockExportDir}
-                        className={`px-1 py-0.5 bg-panel-bg border border-l-0 hover:bg-accent-bg hover:border-accent-bg hover:text-white rounded-r-2xs cursor-pointer transition-colors shadow-2xs flex items-center justify-center ${
+                        className={`px-1.5 py-0.5 border border-l-0 rounded-r-2xs cursor-pointer transition-colors shadow-2xs flex items-center justify-center ${
                           stockExportDirName
-                            ? 'border-accent-text/60 text-accent-text'
-                            : 'border-border-main text-text-dim'
+                            ? 'bg-accent-bg border-accent-bg text-accent-text hover:brightness-110'
+                            : 'bg-panel-bg border-border-main text-text-normal hover:bg-accent-bg hover:border-accent-bg hover:text-white'
                         }`}
                         title={
                           stockExportDirName
@@ -1022,7 +1022,7 @@ export default function Sidebar({
                                 : 'Select export folder')
                         }
                       >
-                        <FolderOpen size={10} />
+                        <FolderOpen size={11} />
                       </button>
                     )}
                   </div>
@@ -1523,8 +1523,8 @@ export default function Sidebar({
                 {onSelectStockExportDir && (
                   <div className="flex items-center justify-between gap-1.5 px-2 py-1 bg-base-bg border border-border-main text-[8.5px] font-mono">
                     <div className="flex items-center gap-1 min-w-0 text-text-dim">
-                      <FolderOpen size={10} className={stockExportDirName ? 'text-accent-text shrink-0' : 'shrink-0'} />
-                      <span className="truncate">
+                      <FolderOpen size={10} className={stockExportDirName ? 'text-text-bright shrink-0' : 'text-text-dim shrink-0'} />
+                      <span className={`truncate ${stockExportDirName ? 'text-text-normal font-bold' : ''}`}>
                         {stockExportDirName
                           ? (language === 'JP' ? `保存先: ${stockExportDirName}` : `Dir: ${stockExportDirName}`)
                           : (language === 'JP' ? '保存先: 未指定' : 'Dir: Not set')}

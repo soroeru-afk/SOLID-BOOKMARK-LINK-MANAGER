@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Theme, FontFamily } from '../App';
 import { Language, i18n } from '../i18n';
-import { Type, ChevronDown, Sliders, Bookmark, Maximize2, Minimize2, PanelLeft, PanelRight, Check } from 'lucide-react';
+import { Type, ChevronDown, Sliders, Bookmark, Maximize2, Minimize2, PanelLeft, PanelRight, Check, ExternalLink } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface Props {
@@ -20,7 +20,7 @@ interface Props {
   onToggleSidebarPosition?: () => void;
 }
 
-const THEMES: Theme[] = ['dark', 'black', 'paper', 'pink', 'light', 'gray', 'red'];
+const THEMES: Theme[] = ['light', 'gray', 'black', 'dark', 'paper', 'red', 'pink'];
 
 export default function Header({ 
   theme, 
@@ -291,6 +291,33 @@ export default function Header({
               >
                 {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
               </button>
+
+              {/* 別窓で開くボタン */}
+              <a
+                href={typeof window !== 'undefined' ? window.location.href : '/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  const targetUrl = window.location.href;
+                  const screenW = window.screen.availWidth || window.innerWidth || 1920;
+                  const screenH = window.screen.availHeight || window.innerHeight || 1080;
+                  const width = Math.min(1920, screenW);
+                  const height = Math.min(1100, screenH);
+                  const left = Math.max(0, Math.round((screenW - width) / 2));
+                  const top = Math.max(0, Math.round((screenH - height) / 2));
+                  const features = `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes,status=yes,toolbar=yes,menubar=no,location=yes`;
+                  const win = window.open(targetUrl, '_blank', features);
+                  if (win && !win.closed) {
+                    e.preventDefault();
+                    win.focus();
+                  }
+                }}
+                className="w-7 h-7 flex items-center justify-center bg-base-bg border border-border-main hover:border-border-light text-text-dim hover:text-text-bright transition-colors cursor-pointer select-none rounded-xs shrink-0"
+                title={language === 'JP' ? '別窓で開く' : 'Open in new window'}
+                aria-label={language === 'JP' ? '別窓で開く' : 'Open in new window'}
+              >
+                <ExternalLink size={13} />
+              </a>
             </div>
 
             {/* PWA インストールボタン */}

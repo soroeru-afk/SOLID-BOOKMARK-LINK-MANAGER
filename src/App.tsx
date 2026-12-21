@@ -146,6 +146,7 @@ export default function App() {
     incomingCategories: Category[];
     incomingNotebooks: Notebook[];
     initialScope?: 'stock' | 'all';
+    isStockListExport?: boolean;
   } | null>(null);
 
   // ストックリストの保存先フォルダハンドル（IndexedDBで永続化）
@@ -1062,7 +1063,8 @@ export default function App() {
           setComparisonImportData({
             incomingCategories: importedCats,
             incomingNotebooks: importedNbs,
-            initialScope: 'stock'
+            initialScope: 'stock',
+            isStockListExport: Boolean(data.isStockListExport)
           });
         }
       } catch (err) {
@@ -1093,7 +1095,8 @@ export default function App() {
         setComparisonImportData({
           incomingCategories: importedCats,
           incomingNotebooks: importedNbs,
-          initialScope: isStock ? 'stock' : 'stock'
+          initialScope: isStock ? 'stock' : 'stock',
+          isStockListExport: isStock
         });
       }
     } catch {
@@ -1638,6 +1641,7 @@ export default function App() {
         onConfirmImport={handleConfirmComparisonImport}
         onClose={() => setComparisonImportData(null)}
         initialScope={comparisonImportData?.initialScope || 'stock'}
+        isStockListExport={comparisonImportData?.isStockListExport || false}
         stockCategoryId={stockCategory?.id}
         stockCategoryIds={stockCategoryIds}
       />
